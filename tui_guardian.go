@@ -162,6 +162,20 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		return nil
 	})
 
+	bus.On(sdk.GuardianProfileChangeTopic, func(ev sdk.Event) error {
+		change, ok := ev.Payload.(sdk.GuardianProfileChange)
+		if !ok || change.CurrentProfile == "" {
+			return nil
+		}
+
+		previous := g.currentProfile()
+		g.setProfile(change.CurrentProfile)
+		ui.SetStatus(statusKey, g.statusText())
+		g.refreshPanel()
+		ui.NotifyTyped(profileChangeNotification(previous, change.CurrentProfile), sdk.NotifyInfo)
+		return nil
+	})
+
 	bus.On(sdk.GuardianDecisionTopic, func(ev sdk.Event) error {
 		decision, ok := ev.Payload.(sdk.GuardianDecision)
 		if !ok {
@@ -169,6 +183,9 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		}
 
 		g.addDecision(decision)
+		if message, level, ok := decisionNotification(decision); ok {
+			ui.NotifyTyped(message, level)
+		}
 		g.refreshPanel()
 		return nil
 	})
@@ -204,6 +221,18 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 
 		return nil
 	})
+
+	bus.On(sdk.SandboxExpansionResolutionTopic, func(ev sdk.Event) error {
+		resolution, ok := ev.Payload.(sdk.SandboxExpansionResolution)
+		if !ok {
+			return nil
+		}
+		if message, level, ok := expansionResolutionNotification(resolution); ok {
+			ui.NotifyTyped(message, level)
+		}
+
+		return nil
+	})
 }
 
 func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string) error {
@@ -224,13 +253,10 @@ func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string
 
 			profile := fields[1]
 			previous := g.currentProfile()
-			g.setProfile(profile)
-			ui.SetStatus(statusKey, g.statusText())
 			bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
 				PreviousProfile: previous,
 				CurrentProfile:  profile,
 			}))
-			ui.NotifyTyped("Guardian profile: "+profile, sdk.NotifyInfo)
 
 			return nil
 		case "grants":
@@ -863,6 +889,108 @@ func decisionLabel(decision sdk.GuardianDecision) string {
 		parts = append(parts, "request="+decision.RequestID)
 	}
 	return strings.Join(parts, " ")
+}
+
+func profileChangeNotification(previous, current string) string {
+	if previous != "" && previous != current {
+		return "Guardian profile changed: " + previous + " -> " + current
+	}
+	return "Guardian profile: " + current
+}
+
+func decisionNotification(decision sdk.GuardianDecision) (string, sdk.NotifyLevel, bool) {
+	if decision.Action != sdk.GuardianDecisionBlock {
+		return "", sdk.NotifyInfo, false
+	}
+
+	message := "Guardian blocked: " + decisionNotificationTarget(decision)
+	if decision.Reason != "" {
+		message += " - " + truncate(decision.Reason, 120)
+	}
+	if isRepeatedDenial(decision) {
+		message = "Guardian repeated denial: " + decisionNotificationTarget(decision)
+		if decision.Reason != "" {
+			message += " - " + truncate(decision.Reason, 120)
+		}
+	}
+	return message, sdk.NotifyWarning, true
+}
+
+func decisionNotificationTarget(decision sdk.GuardianDecision) string {
+	if target := metadataString(decision.Metadata, "target", "command", "tool", "path"); target != "" {
+		return truncate(target, 80)
+	}
+	if decision.RequestID != "" {
+		return "request " + decision.RequestID
+	}
+	if decision.ID != "" {
+		return "decision " + decision.ID
+	}
+	return "request"
+}
+
+func isRepeatedDenial(decision sdk.GuardianDecision) bool {
+	if metadataBool(decision.Metadata, "repeated", "repeated_denial") {
+		return true
+	}
+	return metadataInt(decision.Metadata, "denial_count", "deny_count", "block_count") > 1
+}
+
+func expansionResolutionNotification(resolution sdk.SandboxExpansionResolution) (string, sdk.NotifyLevel, bool) {
+	requestID := metadataString(resolution.Metadata, "request_id")
+	target := nonEmpty(requestID, "request")
+	scope := metadataString(resolution.Metadata, "scope")
+
+	switch resolution.State {
+	case sdk.SandboxExpansionAllowed:
+		message := "Sandbox expansion allowed: " + target
+		if scope != "" {
+			message += " (" + scope + ")"
+		}
+		return message, sdk.NotifySuccess, true
+	case sdk.SandboxExpansionDenied:
+		message := "Sandbox expansion denied: " + target
+		if resolution.Reason != "" {
+			message += " - " + truncate(resolution.Reason, 120)
+		}
+		return message, sdk.NotifyWarning, true
+	default:
+		return "", sdk.NotifyInfo, false
+	}
+}
+
+func metadataBool(metadata map[string]any, keys ...string) bool {
+	for _, key := range keys {
+		switch value := metadata[key].(type) {
+		case bool:
+			if value {
+				return true
+			}
+		case string:
+			if strings.EqualFold(value, "true") || value == "1" || strings.EqualFold(value, "yes") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func metadataInt(metadata map[string]any, keys ...string) int {
+	for _, key := range keys {
+		switch value := metadata[key].(type) {
+		case int:
+			return value
+		case int32:
+			return int(value)
+		case int64:
+			return int(value)
+		case float32:
+			return int(value)
+		case float64:
+			return int(value)
+		}
+	}
+	return 0
 }
 
 func sandboxStatusLabel(status sdk.SandboxStatus) string {

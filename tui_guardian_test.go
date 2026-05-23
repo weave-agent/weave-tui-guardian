@@ -483,7 +483,45 @@ func TestGuardianProfileCommandPublishesProfileChange(t *testing.T) {
 	assert.Equal(t, "yolo", change.CurrentProfile)
 	assert.Equal(t, "G:yolo | SB:off", ui.status(statusKey))
 	require.NotEmpty(t, ui.notifications())
-	assert.Equal(t, "Guardian profile: yolo", ui.notifications()[0].message)
+	assert.Equal(t, "Guardian profile changed: ask -> yolo", ui.notifications()[0].message)
+}
+
+func TestGuardianProfileChangeEventUpdatesStatusAndNotifies(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+		PreviousProfile: "ask",
+		CurrentProfile:  "auto",
+	}))
+
+	assert.Equal(t, "G:auto | SB:off", ui.status(statusKey))
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian profile changed: ask -> auto", ui.notifications()[0].message)
+	assert.Equal(t, sdk.NotifyInfo, ui.notifications()[0].level)
+}
+
+func TestSandboxStatusEventUpdatesCompactStatus(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxStatusTopic, sdk.SandboxStatus{
+		Availability: sdk.SandboxAvailabilityAvailable,
+	}))
+
+	assert.Equal(t, "G:ask | SB:on", ui.status(statusKey))
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxStatusTopic, sdk.SandboxStatus{
+		Availability: sdk.SandboxAvailabilityDegraded,
+	}))
+
+	assert.Equal(t, "G:ask | SB:degraded", ui.status(statusKey))
 }
 
 func TestGuardianProfileCommandRequiresName(t *testing.T) {
@@ -582,6 +620,77 @@ func TestGuardianPanelStateUpdatesFromSnapshotStatusAndDecisions(t *testing.T) {
 	assert.Contains(t, lines, "4. * team")
 	assert.Contains(t, lines, "grant-1 go test ./...")
 	assert.Contains(t, lines, "block profile=team blocked by policy request=request-2")
+}
+
+func TestGuardianDecisionNotificationsForBlocksAndRepeatedDenials(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianDecisionTopic, sdk.GuardianDecision{
+		ID:        "decision-1",
+		RequestID: "request-1",
+		Action:    sdk.GuardianDecisionBlock,
+		Reason:    "blocked by policy",
+		Metadata: map[string]any{
+			"command": "rm -rf /tmp/build",
+		},
+	}))
+	bus.Publish(sdk.NewEvent(sdk.GuardianDecisionTopic, sdk.GuardianDecision{
+		ID:        "decision-2",
+		RequestID: "request-2",
+		Action:    sdk.GuardianDecisionBlock,
+		Reason:    "same denied action",
+		Metadata: map[string]any{
+			"target":       "npm publish",
+			"denial_count": 2,
+		},
+	}))
+	bus.Publish(sdk.NewEvent(sdk.GuardianDecisionTopic, sdk.GuardianDecision{
+		ID:        "decision-3",
+		RequestID: "request-3",
+		Action:    sdk.GuardianDecisionAllow,
+	}))
+
+	notices := ui.notifications()
+	require.Len(t, notices, 2)
+	assert.Equal(t, "Guardian blocked: rm -rf /tmp/build - blocked by policy", notices[0].message)
+	assert.Equal(t, sdk.NotifyWarning, notices[0].level)
+	assert.Equal(t, "Guardian repeated denial: npm publish - same denied action", notices[1].message)
+	assert.Equal(t, sdk.NotifyWarning, notices[1].level)
+}
+
+func TestSandboxExpansionResolutionNotifications(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionResolutionTopic, sdk.SandboxExpansionResolution{
+		State: sdk.SandboxExpansionAllowed,
+		Metadata: map[string]any{
+			"request_id": "expansion-1",
+			"scope":      "session",
+		},
+	}))
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionResolutionTopic, sdk.SandboxExpansionResolution{
+		State:  sdk.SandboxExpansionDenied,
+		Reason: "not allowed by policy",
+		Metadata: map[string]any{
+			"request_id": "expansion-2",
+		},
+	}))
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionResolutionTopic, sdk.SandboxExpansionResolution{
+		State: sdk.SandboxExpansionExpired,
+	}))
+
+	notices := ui.notifications()
+	require.Len(t, notices, 2)
+	assert.Equal(t, "Sandbox expansion allowed: expansion-1 (session)", notices[0].message)
+	assert.Equal(t, sdk.NotifySuccess, notices[0].level)
+	assert.Equal(t, "Sandbox expansion denied: expansion-2 - not allowed by policy", notices[1].message)
+	assert.Equal(t, sdk.NotifyWarning, notices[1].level)
 }
 
 func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {

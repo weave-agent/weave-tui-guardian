@@ -84,12 +84,12 @@ Create `tui-guardian`, replacing `tui-sandbox` as the UI surface for safety cont
 - [x] run `go test ./...` - must pass before task 6
 
 ### Task 6: Implement durable status updates
-- [ ] update status on `guardian.profile.change`
-- [ ] update status on `sandbox.status`
-- [ ] show compact status such as `G:auto | SB:on`
-- [ ] notify on blocks, repeated denials, profile changes, and expansion decisions
-- [ ] write tests for status updates and notifications
-- [ ] run `go test ./...` - must pass before task 7
+- [x] update status on `guardian.profile.change`
+- [x] update status on `sandbox.status`
+- [x] show compact status such as `G:auto | SB:on`
+- [x] notify on blocks, repeated denials, profile changes, and expansion decisions
+- [x] write tests for status updates and notifications
+- [x] run `go test ./...` - must pass before task 7
 
 ### Task 7: Verify acceptance criteria
 - [ ] verify no old `sandbox.cycle` or `sandbox.mode.change` behavior remains

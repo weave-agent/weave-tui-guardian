@@ -118,8 +118,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 	ui.RegisterCommand(guardianCommand, g.guardianCommandHandler(ui, bus))
 
 	bus.On(guardianPanelOpenTopic, func(sdk.Event) error {
-		g.showPanel()
-		bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotRequestTopic, nil))
+		g.openGuardianPanel(bus)
 
 		return nil
 	})
@@ -212,7 +211,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 
 		status, err := sandboxer.Status(ctx)
 		if err != nil {
-			return nil
+			return fmt.Errorf("sandbox status: %w", err)
 		}
 
 		g.setSandbox(sandboxStatusLabel(status))
@@ -253,7 +252,7 @@ func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string
 	return func(args string) error {
 		fields := strings.Fields(args)
 		if len(fields) == 0 {
-			bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+			g.openGuardianPanel(bus)
 			ui.NotifyTyped(g.summaryText(), sdk.NotifyInfo)
 
 			return nil
@@ -289,6 +288,11 @@ func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string
 			return fmt.Errorf("unknown guardian command: %s", fields[0])
 		}
 	}
+}
+
+func (g *TUIGuardian) openGuardianPanel(bus sdk.Bus) {
+	g.showPanel()
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotRequestTopic, nil))
 }
 
 func (g *TUIGuardian) showPanel() {
@@ -398,13 +402,15 @@ func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 
 	switch idx {
 	case 0:
-		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeOnce, false))
+		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(expansionScopeOnce))
 	case 1:
-		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeSession, false))
+		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(expansionScopeSession))
 	case 2:
-		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeProfile, false))
+		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(expansionScopeProfile))
 	case 3:
-		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeUnsandboxedOnce, true))
+		resolution := allowedSandboxExpansionResolution(expansionScopeUnsandboxedOnce)
+		resolution.Metadata["run_unsandboxed"] = true
+		publishSandboxExpansionResolution(bus, payload, resolution)
 	default:
 		publishSandboxExpansionResolution(bus, payload, sdk.SandboxExpansionResolution{
 			State:  sdk.SandboxExpansionDenied,
@@ -472,19 +478,13 @@ func isValidSandboxExpansionRequest(req sdk.SandboxExpansionRequest) bool {
 	return req.ID != "" && (len(req.Filesystem) > 0 || len(req.Network) > 0 || req.Command != "")
 }
 
-func allowedSandboxExpansionResolution(requestID, scope string, unsandboxed bool) sdk.SandboxExpansionResolution {
-	metadata := map[string]any{
-		"request_id": requestID,
-		"scope":      scope,
-	}
-	if unsandboxed {
-		metadata["run_unsandboxed"] = true
-	}
-
+func allowedSandboxExpansionResolution(scope string) sdk.SandboxExpansionResolution {
 	return sdk.SandboxExpansionResolution{
-		State:    sdk.SandboxExpansionAllowed,
-		Reason:   expansionResolutionReasonAllow,
-		Metadata: metadata,
+		State:  sdk.SandboxExpansionAllowed,
+		Reason: expansionResolutionReasonAllow,
+		Metadata: map[string]any{
+			"scope": scope,
+		},
 	}
 }
 
@@ -653,43 +653,20 @@ func metadataValueSummary(value any) string {
 		return ""
 	case string:
 		return v
-	case fmt.Stringer:
-		return v.String()
 	case []string:
 		return strings.Join(v, ", ")
-	case []any:
+	case map[string]string:
 		parts := make([]string, 0, len(v))
-		for _, item := range v {
-			if part := metadataValueSummary(item); part != "" {
-				parts = append(parts, part)
+		for _, key := range []string{"command", "tool", "path", "cwd", "target", "reason"} {
+			if v[key] != "" {
+				parts = append(parts, key+"="+v[key])
 			}
 		}
 
 		return strings.Join(parts, ", ")
-	case map[string]string:
-		keys := make([]string, 0, len(v))
-		for key := range v {
-			keys = append(keys, key)
-		}
-
-		sort.Strings(keys)
-
-		parts := make([]string, 0, len(keys))
-		for _, key := range keys {
-			parts = append(parts, key+"="+v[key])
-		}
-
-		return strings.Join(parts, ", ")
 	case map[string]any:
-		keys := make([]string, 0, len(v))
-		for key := range v {
-			keys = append(keys, key)
-		}
-
-		sort.Strings(keys)
-
-		parts := make([]string, 0, len(keys))
-		for _, key := range keys {
+		parts := make([]string, 0, len(v))
+		for _, key := range []string{"command", "tool", "path", "cwd", "target", "reason"} {
 			if part := metadataValueSummary(v[key]); part != "" {
 				parts = append(parts, key+"="+part)
 			}
@@ -1007,11 +984,13 @@ func decisionNotificationTarget(decision sdk.GuardianDecision) string {
 }
 
 func isRepeatedDenial(decision sdk.GuardianDecision) bool {
-	if metadataBool(decision.Metadata, "repeated", "repeated_denial") {
+	if repeated, ok := decision.Metadata["repeated_denial"].(bool); ok && repeated {
 		return true
 	}
 
-	return metadataInt(decision.Metadata, "denial_count", "deny_count", "block_count") > 1
+	denialCount, ok := decision.Metadata["denial_count"].(int)
+
+	return ok && denialCount > 1
 }
 
 func expansionResolutionNotification(resolution sdk.SandboxExpansionResolution) (string, sdk.NotifyLevel, bool) {
@@ -1037,42 +1016,6 @@ func expansionResolutionNotification(resolution sdk.SandboxExpansionResolution) 
 	default:
 		return "", sdk.NotifyInfo, false
 	}
-}
-
-func metadataBool(metadata map[string]any, keys ...string) bool {
-	for _, key := range keys {
-		switch value := metadata[key].(type) {
-		case bool:
-			if value {
-				return true
-			}
-		case string:
-			if strings.EqualFold(value, "true") || value == "1" || strings.EqualFold(value, "yes") {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-func metadataInt(metadata map[string]any, keys ...string) int {
-	for _, key := range keys {
-		switch value := metadata[key].(type) {
-		case int:
-			return value
-		case int32:
-			return int(value)
-		case int64:
-			return int(value)
-		case float32:
-			return int(value)
-		case float64:
-			return int(value)
-		}
-	}
-
-	return 0
 }
 
 func sandboxStatusLabel(status sdk.SandboxStatus) string {

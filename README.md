@@ -50,6 +50,13 @@ Panel keys:
 
 Guardian approval dialogs are opened from typed `guardian.approval.request` events and require approval, decision, and nested Guardian request IDs. Resolutions publish typed `guardian.approval.resolution` events containing the approval ID and decision ID.
 
+Supported Guardian approval choices are:
+
+- allow once
+- allow similar for session
+- add rule to profile
+- deny
+
 Sandbox expansion dialogs are opened from typed `sandbox.expansion.request` events and require a sandbox expansion request ID. Resolutions publish typed `sandbox.expansion.resolution` events and carry the request ID in `metadata.request_id`.
 
 Supported sandbox expansion choices are:
@@ -59,3 +66,11 @@ Supported sandbox expansion choices are:
 - add sandbox rule to profile
 - run unsandboxed once
 - deny
+
+## Notifications
+
+The extension shows notifications for Guardian profile changes, Guardian blocks, repeated denials, and sandbox expansion allow/deny resolutions.
+
+## Requirements
+
+This module targets Go 1.26.2 and uses the Weave SDK, Weave TUI APIs, Bubble Tea v2, and Ultraviolet for TUI panel rendering.

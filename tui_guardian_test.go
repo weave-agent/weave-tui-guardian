@@ -210,6 +210,7 @@ func (m *mockUI) ListThemes() []string {
 
 type mockGuardian struct {
 	snapshot sdk.GuardianSnapshot
+	err      error
 }
 
 func (m *mockGuardian) Decide(context.Context, sdk.GuardianRequest) (sdk.GuardianDecision, error) {
@@ -221,11 +222,16 @@ func (m *mockGuardian) Resolve(context.Context, string, sdk.GuardianResolution) 
 }
 
 func (m *mockGuardian) Snapshot(context.Context) (sdk.GuardianSnapshot, error) {
+	if m.err != nil {
+		return sdk.GuardianSnapshot{}, m.err
+	}
+
 	return m.snapshot, nil
 }
 
 type mockSandboxer struct {
 	status sdk.SandboxStatus
+	err    error
 }
 
 func (m *mockSandboxer) WrapCommand(context.Context, sdk.SandboxCommandRequest) (sdk.SandboxCommand, error) {
@@ -233,6 +239,10 @@ func (m *mockSandboxer) WrapCommand(context.Context, sdk.SandboxCommandRequest) 
 }
 
 func (m *mockSandboxer) Status(context.Context) (sdk.SandboxStatus, error) {
+	if m.err != nil {
+		return sdk.SandboxStatus{}, m.err
+	}
+
 	return m.status, nil
 }
 
@@ -245,9 +255,10 @@ func (m *mockSandboxer) ResolveExpansion(context.Context, string, sdk.SandboxExp
 }
 
 type mockBus struct {
-	mu       sync.Mutex
-	handlers map[string][]sdk.Handler
-	events   []sdk.Event
+	mu            sync.Mutex
+	handlers      map[string][]sdk.Handler
+	events        []sdk.Event
+	handlerErrors []error
 }
 
 func newMockBus() *mockBus {
@@ -261,7 +272,11 @@ func (m *mockBus) Publish(ev sdk.Event) {
 	m.mu.Unlock()
 
 	for _, handler := range handlers {
-		_ = handler(ev)
+		if err := handler(ev); err != nil {
+			m.mu.Lock()
+			m.handlerErrors = append(m.handlerErrors, err)
+			m.mu.Unlock()
+		}
 	}
 }
 
@@ -305,6 +320,13 @@ func (m *mockBus) handlerTopics() []string {
 	}
 
 	return topics
+}
+
+func (m *mockBus) errors() []error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return append([]error(nil), m.handlerErrors...)
 }
 
 func (m *mockUI) status() string {
@@ -356,11 +378,11 @@ func (m *mockUI) selectedCalls() int {
 	return m.selectCalls
 }
 
-func (m *mockTUIAPI) panel(id string) (mockPanel, bool) {
+func (m *mockTUIAPI) panel() (mockPanel, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	panel, ok := m.panels[id]
+	panel, ok := m.panels[guardianPanelID]
 
 	return panel, ok
 }
@@ -416,6 +438,7 @@ func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
 
 func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
 	ui := newMockUI()
+	api := newMockTUIAPI()
 	bus := newMockBus()
 	guardian := New()
 
@@ -425,15 +448,19 @@ func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
 	)
 
 	guardian.Register(ui)
+	guardian.RegisterTUI(api)
 	guardian.RegisterWithBus(ui, bus)
 
 	require.Len(t, ui.keybindings(), 1)
 	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
-	assert.NotContains(t, ui.keybindings()[0].Keys, legacySandboxCycleTopic)
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxCycleTopic)
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxModeChangeTopic)
 
-	require.NoError(t, ui.command()(""))
+	bus.Publish(sdk.NewEvent(ui.keybindings()[0].Name, nil))
+
+	_, ok := api.panel()
+	require.True(t, ok)
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 	assert.Empty(t, bus.publishedPayloads(legacySandboxCycleTopic))
 	assert.Empty(t, bus.publishedPayloads(legacySandboxModeChangeTopic))
 }
@@ -449,7 +476,7 @@ func TestTUIGuardianRegisterTUIShowsPanelOnOpenEventAndRequestsSnapshot(t *testi
 
 	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
 
-	panel, ok := api.panel(guardianPanelID)
+	panel, ok := api.panel()
 	require.True(t, ok)
 	assert.Equal(t, "Guardian", panel.config.Title)
 	assert.Equal(t, tui.TrayOnly, panel.config.Placement)
@@ -475,6 +502,40 @@ func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *tes
 	assert.Equal(t, "G:auto | SB:on", ui.status())
 }
 
+func TestTUIGuardianRegisterWithBusReportsInitialGuardianSnapshotError(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianRegisteredTopic, &mockGuardian{
+		err: errors.New("snapshot failed"),
+	}))
+
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+	require.Len(t, bus.errors(), 1)
+	assert.Contains(t, bus.errors()[0].Error(), "guardian snapshot: snapshot failed")
+}
+
+func TestTUIGuardianRegisterWithBusReportsInitialSandboxStatusError(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxRegisteredTopic, &mockSandboxer{
+		err: errors.New("status failed"),
+	}))
+
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+	require.Len(t, bus.errors(), 1)
+	assert.Contains(t, bus.errors()[0].Error(), "sandbox status: status failed")
+}
+
 func TestTUIGuardianRegisterWithBusRegistersGuardianCommand(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -486,8 +547,10 @@ func TestTUIGuardianRegisterWithBusRegistersGuardianCommand(t *testing.T) {
 
 func TestGuardianCommandOpensPanelRequestsSnapshotAndShowsSummary(t *testing.T) {
 	ui := newMockUI()
+	api := newMockTUIAPI()
 	bus := newMockBus()
 	guardian := New()
+	guardian.RegisterTUI(api)
 	guardian.RegisterWithBus(ui, bus)
 	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
 		CurrentProfile: "auto",
@@ -505,7 +568,9 @@ func TestGuardianCommandOpensPanelRequestsSnapshotAndShowsSummary(t *testing.T) 
 
 	require.NoError(t, ui.command()(""))
 
-	assert.Len(t, bus.publishedPayloads(guardianPanelOpenTopic), 1)
+	_, ok := api.panel()
+	require.True(t, ok)
+	assert.Empty(t, bus.publishedPayloads(guardianPanelOpenTopic))
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 	require.NotEmpty(t, ui.notifications())
 	assert.Equal(t, "Guardian auto; sandbox off; 1 session grant(s)", ui.notifications()[0].message)
@@ -753,7 +818,7 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	}))
 	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
 
-	panel, ok := api.panel(guardianPanelID)
+	panel, ok := api.panel()
 	require.True(t, ok)
 	assert.True(t, panel.drawer.Handles(tea.KeyPressMsg{Code: '4', Text: "4"}))
 	_, cmd := panel.drawer.Update(tea.KeyPressMsg{Code: '4', Text: "4"})
@@ -767,6 +832,34 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	assert.Equal(t, "ask", change.PreviousProfile)
 	assert.Equal(t, "team", change.CurrentProfile)
 	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: team")
+}
+
+func TestGuardianPanelProfileSelectionIgnoresCurrentAndOutOfRangeProfiles(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Profiles: map[string]sdk.GuardianProfile{
+			"team": {Name: "team"},
+		},
+	}))
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+
+	panel, ok := api.panel()
+	require.True(t, ok)
+
+	_, cmd := panel.drawer.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
+	require.Nil(t, cmd)
+	_, cmd = panel.drawer.Update(tea.KeyPressMsg{Code: '9', Text: "9"})
+	require.Nil(t, cmd)
+
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: ask")
 }
 
 func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
@@ -785,7 +878,7 @@ func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
 	}))
 	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
 
-	panel, ok := api.panel(guardianPanelID)
+	panel, ok := api.panel()
 	require.True(t, ok)
 
 	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
@@ -900,37 +993,42 @@ func TestTUIGuardianPublishesDenyGuardianApprovalResolution(t *testing.T) {
 }
 
 func TestTUIGuardianIgnoresInvalidGuardianApprovalPayloads(t *testing.T) {
-	ui := newMockUI()
-	bus := newMockBus()
-	New().RegisterWithBus(ui, bus)
+	cases := map[string]any{
+		"wrong payload type": "approval",
+		"empty approval":     sdk.GuardianApprovalRequest{},
+		"missing approval ID": func() sdk.GuardianApprovalRequest {
+			request := guardianApprovalRequest()
+			request.Approval.ID = ""
 
-	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, "approval"))
-	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, sdk.GuardianApprovalRequest{}))
-	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, sdk.GuardianApprovalRequest{
-		Approval: sdk.GuardianApproval{
-			ID:         "approval-1",
-			DecisionID: "decision-1",
-		},
-	}))
+			return request
+		}(),
+		"missing decision ID": func() sdk.GuardianApprovalRequest {
+			request := guardianApprovalRequest()
+			request.Approval.DecisionID = ""
 
-	assert.Never(t, func() bool {
-		return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
-	}, 20*time.Millisecond, time.Millisecond)
-}
+			return request
+		}(),
+		"missing nested request ID": func() sdk.GuardianApprovalRequest {
+			request := guardianApprovalRequest()
+			request.Approval.Request.ID = ""
 
-func TestTUIGuardianRequiresGuardianApprovalRequestID(t *testing.T) {
-	ui := newMockUI()
-	bus := newMockBus()
-	approval := guardianApprovalRequest()
-	approval.Approval.Request.ID = ""
+			return request
+		}(),
+	}
 
-	New().RegisterWithBus(ui, bus)
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			ui := newMockUI()
+			bus := newMockBus()
+			New().RegisterWithBus(ui, bus)
 
-	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, approval))
+			bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, payload))
 
-	assert.Never(t, func() bool {
-		return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
-	}, 20*time.Millisecond, time.Millisecond)
+			assert.Never(t, func() bool {
+				return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
+			}, 20*time.Millisecond, time.Millisecond)
+		})
+	}
 }
 
 func TestTUIGuardianDeniesGuardianApprovalOnDialogError(t *testing.T) {
@@ -1021,16 +1119,30 @@ func TestTUIGuardianPublishesDenySandboxExpansionResolution(t *testing.T) {
 }
 
 func TestTUIGuardianIgnoresInvalidSandboxExpansionPayloads(t *testing.T) {
-	ui := newMockUI()
-	bus := newMockBus()
-	New().RegisterWithBus(ui, bus)
+	requestMissingID := sandboxExpansionRequest()
+	requestMissingID.ID = ""
 
-	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, "expansion"))
-	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sdk.SandboxExpansionRequest{}))
+	cases := map[string]any{
+		"wrong payload type":   "expansion",
+		"empty request":        sdk.SandboxExpansionRequest{},
+		"missing request ID":   requestMissingID,
+		"request ID only":      sdk.SandboxExpansionRequest{ID: "expansion-req-1"},
+		"request ID with tool": sdk.SandboxExpansionRequest{ID: "expansion-req-1", ToolCallID: "tool-1"},
+	}
 
-	assert.Never(t, func() bool {
-		return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.SandboxExpansionResolutionTopic)) > 0
-	}, 20*time.Millisecond, time.Millisecond)
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			ui := newMockUI()
+			bus := newMockBus()
+			New().RegisterWithBus(ui, bus)
+
+			bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, payload))
+
+			assert.Never(t, func() bool {
+				return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.SandboxExpansionResolutionTopic)) > 0
+			}, 20*time.Millisecond, time.Millisecond)
+		})
+	}
 }
 
 func TestTUIGuardianDeniesSandboxExpansionOnDialogError(t *testing.T) {

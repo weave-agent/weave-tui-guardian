@@ -47,11 +47,11 @@ Create `tui-guardian`, replacing `tui-sandbox` as the UI surface for safety cont
 ## Implementation Steps
 
 ### Task 1: Scaffold tui-guardian extension module
-- [ ] create `go.mod` for `github.com/weave-agent/weave-tui-guardian`
-- [ ] register SDK UI extension `tui-guardian`
-- [ ] add initial status pill showing guardian profile and sandbox status
-- [ ] write tests for extension registration and initial status behavior
-- [ ] run `go test ./...` - must pass before task 2
+- [x] create `go.mod` for `github.com/weave-agent/weave-tui-guardian`
+- [x] register SDK UI extension `tui-guardian`
+- [x] add initial status pill showing guardian profile and sandbox status
+- [x] write tests for extension registration and initial status behavior
+- [x] run `go test ./...` - must pass before task 2
 
 ### Task 2: Implement guardian approval dialog
 - [ ] listen for typed `guardian.approval.request` events

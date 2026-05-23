@@ -998,6 +998,40 @@ func TestTUIGuardianPublishesSessionGrantGuardianApprovalResolution(t *testing.T
 	assert.Equal(t, sdk.GuardianGrantScopeSession, resolution.Resolution.Scope)
 }
 
+func TestTUIGuardianRestrictsGuardianApprovalOptionsToAllowedScopes(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 1
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	request := guardianApprovalRequest()
+	request.Approval.AllowedScopes = []sdk.GuardianGrantScope{sdk.GuardianGrantScopeOnce}
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, request))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
+	assert.Empty(t, resolution.Resolution.Scope)
+	assert.Equal(t, []string{approvalAllowOnceOption, approvalDenyOption}, ui.selectedItems())
+}
+
+func TestTUIGuardianIgnoresUnknownGuardianApprovalAllowedScopes(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 0
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	request := guardianApprovalRequest()
+	request.Approval.AllowedScopes = []sdk.GuardianGrantScope{"workspace"}
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, request))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
+	assert.Empty(t, resolution.Resolution.Scope)
+	assert.Equal(t, []string{approvalDenyOption}, ui.selectedItems())
+}
+
 func TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution(t *testing.T) {
 	ui := newMockUI()
 	ui.selectIndex = 2
@@ -1202,6 +1236,27 @@ func TestTUIGuardianDeniesCorrelatableInvalidSandboxExpansionPayloads(t *testing
 	cases := map[string]sdk.SandboxExpansionRequest{
 		"request ID only":      {ID: "expansion-req-1"},
 		"request ID with tool": {ID: "expansion-req-1", ToolCallID: "tool-1"},
+		"command only":         {ID: "expansion-req-1", Command: "go test ./..."},
+		"empty filesystem path": {
+			ID:         "expansion-req-1",
+			Filesystem: []sdk.SandboxFilesystemExpansion{{Access: sdk.SandboxFilesystemRead}},
+		},
+		"unknown filesystem access": {
+			ID:         "expansion-req-1",
+			Filesystem: []sdk.SandboxFilesystemExpansion{{Path: "/repo", Access: "admin"}},
+		},
+		"network without target": {
+			ID:      "expansion-req-1",
+			Network: []sdk.SandboxNetworkExpansion{{Access: sdk.SandboxNetworkConnect}},
+		},
+		"network with empty port": {
+			ID:      "expansion-req-1",
+			Network: []sdk.SandboxNetworkExpansion{{Ports: []string{""}, Access: sdk.SandboxNetworkListen}},
+		},
+		"unknown network access": {
+			ID:      "expansion-req-1",
+			Network: []sdk.SandboxNetworkExpansion{{Host: "localhost", Access: "proxy"}},
+		},
 	}
 
 	for name, payload := range cases {

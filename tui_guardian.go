@@ -58,6 +58,7 @@ type guardianStatus struct {
 // TUIGuardian is the TUI UI surface for guardian and sandbox controls.
 type TUIGuardian struct {
 	mu        sync.RWMutex
+	dialogMu  sync.Mutex
 	api       tui.TUIExtAPI
 	bus       sdk.Bus
 	status    guardianStatus
@@ -415,6 +416,9 @@ func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 		expansionDenyOption,
 	}
 
+	g.dialogMu.Lock()
+	defer g.dialogMu.Unlock()
+
 	idx, err := ui.Select(formatSandboxExpansionTitle(payload), items, sdk.WithKeepContent())
 	if err != nil {
 		publishSandboxExpansionResolution(bus, payload, sdk.SandboxExpansionResolution{
@@ -462,12 +466,10 @@ func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 		return
 	}
 
-	items := []string{
-		approvalAllowOnceOption,
-		approvalAllowSessionOption,
-		approvalAllowProfileOption,
-		approvalDenyOption,
-	}
+	items, resolutions := guardianApprovalOptions(approval)
+
+	g.dialogMu.Lock()
+	defer g.dialogMu.Unlock()
 
 	idx, err := ui.Select(formatGuardianApprovalTitle(approval), items, sdk.WithKeepContent())
 	if err != nil {
@@ -479,31 +481,11 @@ func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 		return
 	}
 
-	switch idx {
-	case 0:
-		publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
-			Action: sdk.GuardianResolutionAllow,
-			Scope:  sdk.GuardianGrantScopeOnce,
-			Reason: approvalResolutionReasonAllow,
-		})
-	case 1:
-		publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
-			Action: sdk.GuardianResolutionAllow,
-			Scope:  sdk.GuardianGrantScopeSession,
-			Reason: approvalResolutionReasonAllow,
-		})
-	case 2:
-		publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
-			Action: sdk.GuardianResolutionAllow,
-			Scope:  sdk.GuardianGrantScopeProfile,
-			Reason: approvalResolutionReasonAllow,
-		})
-	default:
-		publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
-			Action: sdk.GuardianResolutionDeny,
-			Reason: approvalResolutionReasonDeny,
-		})
+	if idx < 0 || idx >= len(resolutions) {
+		idx = len(resolutions) - 1
 	}
+
+	publishGuardianApprovalResolution(bus, approval, resolutions[idx])
 }
 
 func isValidGuardianApproval(approval sdk.GuardianApproval) bool {
@@ -511,7 +493,115 @@ func isValidGuardianApproval(approval sdk.GuardianApproval) bool {
 }
 
 func isValidSandboxExpansionRequest(req sdk.SandboxExpansionRequest) bool {
-	return req.ID != "" && (len(req.Filesystem) > 0 || len(req.Network) > 0 || req.Command != "")
+	if req.ID == "" || (len(req.Filesystem) == 0 && len(req.Network) == 0) {
+		return false
+	}
+
+	for _, fs := range req.Filesystem {
+		if strings.TrimSpace(fs.Path) == "" || !isValidSandboxFilesystemAccess(fs.Access) {
+			return false
+		}
+	}
+
+	for _, network := range req.Network {
+		if !isValidSandboxNetworkAccess(network.Access) {
+			return false
+		}
+
+		if strings.TrimSpace(network.Host) == "" && len(network.Ports) == 0 {
+			return false
+		}
+
+		for _, port := range network.Ports {
+			if strings.TrimSpace(port) == "" {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+func isValidSandboxFilesystemAccess(access sdk.SandboxFilesystemAccess) bool {
+	switch access {
+	case sdk.SandboxFilesystemRead, sdk.SandboxFilesystemWrite, sdk.SandboxFilesystemReadWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidSandboxNetworkAccess(access sdk.SandboxNetworkAccess) bool {
+	switch access {
+	case sdk.SandboxNetworkConnect, sdk.SandboxNetworkListen:
+		return true
+	default:
+		return false
+	}
+}
+
+func guardianApprovalOptions(approval sdk.GuardianApproval) ([]string, []sdk.GuardianResolution) {
+	allowedScopes := allowedGuardianScopes(approval.AllowedScopes)
+	items := make([]string, 0, len(allowedScopes)+1)
+	resolutions := make([]sdk.GuardianResolution, 0, len(allowedScopes)+1)
+
+	for _, scope := range []sdk.GuardianGrantScope{
+		sdk.GuardianGrantScopeOnce,
+		sdk.GuardianGrantScopeSession,
+		sdk.GuardianGrantScopeProfile,
+	} {
+		if !allowedScopes[scope] {
+			continue
+		}
+
+		items = append(items, approvalOptionLabel(scope))
+		resolutions = append(resolutions, sdk.GuardianResolution{
+			Action: sdk.GuardianResolutionAllow,
+			Scope:  scope,
+			Reason: approvalResolutionReasonAllow,
+		})
+	}
+
+	items = append(items, approvalDenyOption)
+	resolutions = append(resolutions, sdk.GuardianResolution{
+		Action: sdk.GuardianResolutionDeny,
+		Reason: approvalResolutionReasonDeny,
+	})
+
+	return items, resolutions
+}
+
+func allowedGuardianScopes(scopes []sdk.GuardianGrantScope) map[sdk.GuardianGrantScope]bool {
+	if len(scopes) == 0 {
+		return map[sdk.GuardianGrantScope]bool{
+			sdk.GuardianGrantScopeOnce:    true,
+			sdk.GuardianGrantScopeSession: true,
+			sdk.GuardianGrantScopeProfile: true,
+		}
+	}
+
+	allowed := make(map[sdk.GuardianGrantScope]bool, len(scopes))
+	for _, scope := range scopes {
+		switch scope {
+		case sdk.GuardianGrantScopeOnce, sdk.GuardianGrantScopeSession, sdk.GuardianGrantScopeProfile:
+			allowed[scope] = true
+		}
+	}
+
+	return allowed
+}
+
+func approvalOptionLabel(scope sdk.GuardianGrantScope) string {
+	switch scope {
+	case sdk.GuardianGrantScopeOnce:
+		return approvalAllowOnceOption
+	case sdk.GuardianGrantScopeSession:
+		return approvalAllowSessionOption
+	case sdk.GuardianGrantScopeProfile:
+		return approvalAllowProfileOption
+	default:
+		return ""
+	}
 }
 
 func allowedSandboxExpansionResolution(scope string) sdk.SandboxExpansionResolution {

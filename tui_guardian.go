@@ -2,6 +2,7 @@ package tuiguardian
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -19,6 +20,8 @@ const (
 
 	defaultGuardianProfile = "ask"
 	defaultSandboxState    = "off"
+	autoGuardianProfile    = "auto"
+	yoloGuardianProfile    = "yolo"
 
 	statusKey       = "guardian"
 	guardianCommand = "guardian"
@@ -63,6 +66,7 @@ type TUIGuardian struct {
 	decisions []sdk.GuardianDecision
 }
 
+//nolint:gochecknoinits // SDK extension registration is intentionally performed at package load time.
 func init() {
 	defaultGuardian := New()
 
@@ -116,6 +120,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 	bus.On(guardianPanelOpenTopic, func(sdk.Event) error {
 		g.showPanel()
 		bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotRequestTopic, nil))
+
 		return nil
 	})
 
@@ -137,8 +142,9 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 
 		snapshot, err := guardian.Snapshot(context.Background())
 		if err != nil {
-			return nil
+			return fmt.Errorf("guardian snapshot: %w", err)
 		}
+
 		g.setProfile(snapshot.CurrentProfile)
 		g.setProfiles(snapshot.Profiles)
 		g.setGrants(snapshot.Grants)
@@ -153,6 +159,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		if !ok {
 			return nil
 		}
+
 		g.setProfile(snapshot.CurrentProfile)
 		g.setProfiles(snapshot.Profiles)
 		g.setGrants(snapshot.Grants)
@@ -173,6 +180,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		ui.SetStatus(statusKey, g.statusText())
 		g.refreshPanel()
 		ui.NotifyTyped(profileChangeNotification(previous, change.CurrentProfile), sdk.NotifyInfo)
+
 		return nil
 	})
 
@@ -183,10 +191,13 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		}
 
 		g.addDecision(decision)
+
 		if message, level, ok := decisionNotification(decision); ok {
 			ui.NotifyTyped(message, level)
 		}
+
 		g.refreshPanel()
+
 		return nil
 	})
 
@@ -203,6 +214,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		if err != nil {
 			return nil
 		}
+
 		g.setSandbox(sandboxStatusLabel(status))
 		ui.SetStatus(statusKey, g.statusText())
 		g.refreshPanel()
@@ -215,6 +227,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		if !ok {
 			return nil
 		}
+
 		g.setSandbox(sandboxStatusLabel(status))
 		ui.SetStatus(statusKey, g.statusText())
 		g.refreshPanel()
@@ -227,6 +240,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		if !ok {
 			return nil
 		}
+
 		if message, level, ok := expansionResolutionNotification(resolution); ok {
 			ui.NotifyTyped(message, level)
 		}
@@ -248,7 +262,7 @@ func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string
 		switch fields[0] {
 		case "profile":
 			if len(fields) != 2 {
-				return fmt.Errorf("usage: /guardian profile <name>")
+				return errors.New("usage: /guardian profile <name>")
 			}
 
 			profile := fields[1]
@@ -281,6 +295,7 @@ func (g *TUIGuardian) showPanel() {
 	g.mu.RLock()
 	api := g.api
 	g.mu.RUnlock()
+
 	if api == nil {
 		return
 	}
@@ -299,6 +314,7 @@ func (g *TUIGuardian) refreshPanel() {
 	g.mu.RLock()
 	api := g.api
 	visible := api != nil && api.PanelVisible(guardianPanelID)
+
 	g.mu.RUnlock()
 
 	if visible {
@@ -319,6 +335,7 @@ func (d *guardianPanelDrawer) Draw(scr uv.Screen, area uv.Rectangle) {
 		if i >= area.Dy() {
 			return
 		}
+
 		uv.NewStyledString(truncate(line, area.Dx())).Draw(scr, uv.Rect(area.Min.X, area.Min.Y+i, area.Dx(), 1))
 	}
 }
@@ -351,6 +368,7 @@ func (d *guardianPanelDrawer) Handles(msg tea.Msg) bool {
 	}
 
 	key := keyMsg.Keystroke()
+
 	return key == "r" || key == "c" || (len(key) == 1 && key[0] >= '1' && key[0] <= '9')
 }
 
@@ -374,6 +392,7 @@ func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 			State:  sdk.SandboxExpansionDenied,
 			Reason: fmt.Sprintf("%s: %v", expansionResolutionReasonDeny, err),
 		})
+
 		return
 	}
 
@@ -414,6 +433,7 @@ func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 			Action: sdk.GuardianResolutionDeny,
 			Reason: fmt.Sprintf("%s: %v", approvalResolutionReasonDeny, err),
 		})
+
 		return
 	}
 
@@ -480,6 +500,7 @@ func publishSandboxExpansionResolution(bus sdk.Bus, req sdk.SandboxExpansionRequ
 	if resolution.Metadata == nil {
 		resolution.Metadata = make(map[string]any)
 	}
+
 	resolution.Metadata["request_id"] = req.ID
 
 	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionResolutionTopic, resolution))
@@ -488,18 +509,24 @@ func publishSandboxExpansionResolution(bus sdk.Bus, req sdk.SandboxExpansionRequ
 func formatGuardianApprovalTitle(approval sdk.GuardianApproval) string {
 	req := approval.Request
 	lines := []string{"Guardian: approve action?", ""}
-	lines = append(lines, "Action: "+nonEmpty(string(req.Action), string(sdk.GuardianActionUnknown)))
-	lines = append(lines, "Target: "+guardianApprovalTarget(req))
+	lines = append(
+		lines,
+		"Action: "+nonEmpty(string(req.Action), string(sdk.GuardianActionUnknown)),
+		"Target: "+guardianApprovalTarget(req),
+	)
 
 	if approval.Reason != "" {
 		lines = append(lines, "Reason: "+approval.Reason)
 	}
+
 	if rule := metadataString(req.Metadata, "rule", "rule_id"); rule != "" {
 		lines = append(lines, "Rule: "+rule)
 	}
+
 	if risk := metadataString(req.Metadata, "risk", "risk_level"); risk != "" {
 		lines = append(lines, "Risk: "+risk)
 	}
+
 	if evidence := evidenceSummary(req); evidence != "" {
 		lines = append(lines, "Evidence: "+evidence)
 	}
@@ -509,12 +536,17 @@ func formatGuardianApprovalTitle(approval sdk.GuardianApproval) string {
 
 func formatSandboxExpansionTitle(req sdk.SandboxExpansionRequest) string {
 	lines := []string{"Sandbox: expand containment?", ""}
-	lines = append(lines, "Command: "+nonEmpty(truncate(req.Command, 120), req.ID))
-	lines = append(lines, "Expansion kind: "+sandboxExpansionKind(req))
-	lines = append(lines, "Target: "+sandboxExpansionTarget(req))
+
+	lines = append(
+		lines,
+		"Command: "+nonEmpty(truncate(req.Command, 120), req.ID),
+		"Expansion kind: "+sandboxExpansionKind(req),
+		"Target: "+sandboxExpansionTarget(req),
+	)
 	if req.Reason != "" {
 		lines = append(lines, "Reason: "+req.Reason)
 	}
+
 	lines = append(lines, "Available scopes: once, session, profile, unsandboxed once")
 
 	return strings.Join(lines, "\n")
@@ -538,12 +570,15 @@ func sandboxExpansionKind(req sdk.SandboxExpansionRequest) string {
 	if len(req.Filesystem) > 0 {
 		kinds = append(kinds, "filesystem")
 	}
+
 	if len(req.Network) > 0 {
 		kinds = append(kinds, "network")
 	}
+
 	if len(kinds) == 0 {
 		return "command"
 	}
+
 	return strings.Join(kinds, ", ")
 }
 
@@ -552,22 +587,28 @@ func sandboxExpansionTarget(req sdk.SandboxExpansionRequest) string {
 	for _, fs := range req.Filesystem {
 		parts = append(parts, string(fs.Access)+":"+fs.Path)
 	}
+
 	for _, net := range req.Network {
 		target := net.Host
 		if len(net.Ports) > 0 {
 			if target != "" {
 				target += ":"
 			}
+
 			target += strings.Join(net.Ports, ",")
 		}
+
 		if target == "" {
 			target = "network"
 		}
+
 		parts = append(parts, string(net.Access)+":"+target)
 	}
+
 	if len(parts) == 0 {
 		return nonEmpty(truncate(req.Command, 120), req.ID)
 	}
+
 	return truncate(strings.Join(parts, "; "), 160)
 }
 
@@ -580,12 +621,15 @@ func evidenceSummary(req sdk.GuardianRequest) string {
 	if req.ToolName != "" {
 		parts = append(parts, "tool="+req.ToolName)
 	}
+
 	if req.Path != "" {
 		parts = append(parts, "path="+req.Path)
 	}
+
 	if req.WorkingDir != "" {
 		parts = append(parts, "cwd="+req.WorkingDir)
 	}
+
 	if req.Description != "" {
 		parts = append(parts, "description="+req.Description)
 	}
@@ -599,6 +643,7 @@ func metadataString(metadata map[string]any, keys ...string) string {
 			return value
 		}
 	}
+
 	return ""
 }
 
@@ -619,30 +664,37 @@ func metadataValueSummary(value any) string {
 				parts = append(parts, part)
 			}
 		}
+
 		return strings.Join(parts, ", ")
 	case map[string]string:
 		keys := make([]string, 0, len(v))
 		for key := range v {
 			keys = append(keys, key)
 		}
+
 		sort.Strings(keys)
+
 		parts := make([]string, 0, len(keys))
 		for _, key := range keys {
 			parts = append(parts, key+"="+v[key])
 		}
+
 		return strings.Join(parts, ", ")
 	case map[string]any:
 		keys := make([]string, 0, len(v))
 		for key := range v {
 			keys = append(keys, key)
 		}
+
 		sort.Strings(keys)
+
 		parts := make([]string, 0, len(keys))
 		for _, key := range keys {
 			if part := metadataValueSummary(v[key]); part != "" {
 				parts = append(parts, key+"="+part)
 			}
 		}
+
 		return strings.Join(parts, ", ")
 	default:
 		return fmt.Sprint(v)
@@ -654,6 +706,7 @@ func truncate(value string, maxRunes int) string {
 	if len(runes) <= maxRunes {
 		return value
 	}
+
 	return string(runes[:maxRunes]) + "..."
 }
 
@@ -661,6 +714,7 @@ func nonEmpty(value, fallback string) string {
 	if value != "" {
 		return value
 	}
+
 	return fallback
 }
 
@@ -697,19 +751,23 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 
 	names := make([]string, 0, len(profiles)+3)
 	seen := make(map[string]bool, len(profiles)+3)
-	for _, name := range []string{"ask", "auto", "yolo"} {
+
+	for _, name := range []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile} {
 		names = append(names, name)
 		seen[name] = true
 	}
+
 	for name := range profiles {
 		if !seen[name] {
 			names = append(names, name)
 			seen[name] = true
 		}
 	}
+
 	if g.status.profile != "" && !seen[g.status.profile] {
 		names = append(names, g.status.profile)
 	}
+
 	sort.Strings(names[3:])
 	g.profiles = names
 }
@@ -763,9 +821,11 @@ func (g *TUIGuardian) grantsText() string {
 		if label == "" {
 			label = string(grant.Scope)
 		}
+
 		if target := guardianApprovalTarget(grant.Request); target != "" {
 			label += " " + target
 		}
+
 		parts = append(parts, label)
 	}
 
@@ -786,13 +846,15 @@ func (g *TUIGuardian) panelLines() []string {
 
 	profiles := g.profiles
 	if len(profiles) == 0 {
-		profiles = []string{"ask", "auto", "yolo"}
+		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
 	}
+
 	for i, profile := range profiles {
 		marker := " "
 		if profile == g.status.profile {
 			marker = "*"
 		}
+
 		lines = append(lines, fmt.Sprintf("  %d. %s %s", i+1, marker, profile))
 	}
 
@@ -815,6 +877,7 @@ func (g *TUIGuardian) panelLines() []string {
 	}
 
 	lines = append(lines, "", "r refresh  c clear grants")
+
 	return lines
 }
 
@@ -836,6 +899,7 @@ func (g *TUIGuardian) clearGrantsFromPanel() {
 	if bus != nil {
 		bus.Publish(sdk.NewEvent(sdk.GuardianClearGrantsTopic, sdk.GuardianClearGrantsRequest{}))
 	}
+
 	g.setGrants(nil)
 	g.refreshPanel()
 }
@@ -848,8 +912,9 @@ func (g *TUIGuardian) selectProfileByIndex(index int) {
 	g.mu.RUnlock()
 
 	if len(profiles) == 0 {
-		profiles = []string{"ask", "auto", "yolo"}
+		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
 	}
+
 	if index < 0 || index >= len(profiles) {
 		return
 	}
@@ -860,12 +925,14 @@ func (g *TUIGuardian) selectProfileByIndex(index int) {
 	}
 
 	g.setProfile(next)
+
 	if bus != nil {
 		bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
 			PreviousProfile: current,
 			CurrentProfile:  next,
 		}))
 	}
+
 	g.refreshPanel()
 }
 
@@ -874,6 +941,7 @@ func grantLabel(grant sdk.GuardianGrant) string {
 	if target := guardianApprovalTarget(grant.Request); target != "" {
 		label += " " + target
 	}
+
 	return label
 }
 
@@ -882,12 +950,15 @@ func decisionLabel(decision sdk.GuardianDecision) string {
 	if decision.Profile != "" {
 		parts = append(parts, "profile="+decision.Profile)
 	}
+
 	if decision.Reason != "" {
 		parts = append(parts, truncate(decision.Reason, 80))
 	}
+
 	if decision.RequestID != "" {
 		parts = append(parts, "request="+decision.RequestID)
 	}
+
 	return strings.Join(parts, " ")
 }
 
@@ -895,6 +966,7 @@ func profileChangeNotification(previous, current string) string {
 	if previous != "" && previous != current {
 		return "Guardian profile changed: " + previous + " -> " + current
 	}
+
 	return "Guardian profile: " + current
 }
 
@@ -907,12 +979,14 @@ func decisionNotification(decision sdk.GuardianDecision) (string, sdk.NotifyLeve
 	if decision.Reason != "" {
 		message += " - " + truncate(decision.Reason, 120)
 	}
+
 	if isRepeatedDenial(decision) {
 		message = "Guardian repeated denial: " + decisionNotificationTarget(decision)
 		if decision.Reason != "" {
 			message += " - " + truncate(decision.Reason, 120)
 		}
 	}
+
 	return message, sdk.NotifyWarning, true
 }
 
@@ -920,12 +994,15 @@ func decisionNotificationTarget(decision sdk.GuardianDecision) string {
 	if target := metadataString(decision.Metadata, "target", "command", "tool", "path"); target != "" {
 		return truncate(target, 80)
 	}
+
 	if decision.RequestID != "" {
 		return "request " + decision.RequestID
 	}
+
 	if decision.ID != "" {
 		return "decision " + decision.ID
 	}
+
 	return "request"
 }
 
@@ -933,6 +1010,7 @@ func isRepeatedDenial(decision sdk.GuardianDecision) bool {
 	if metadataBool(decision.Metadata, "repeated", "repeated_denial") {
 		return true
 	}
+
 	return metadataInt(decision.Metadata, "denial_count", "deny_count", "block_count") > 1
 }
 
@@ -947,12 +1025,14 @@ func expansionResolutionNotification(resolution sdk.SandboxExpansionResolution) 
 		if scope != "" {
 			message += " (" + scope + ")"
 		}
+
 		return message, sdk.NotifySuccess, true
 	case sdk.SandboxExpansionDenied:
 		message := "Sandbox expansion denied: " + target
 		if resolution.Reason != "" {
 			message += " - " + truncate(resolution.Reason, 120)
 		}
+
 		return message, sdk.NotifyWarning, true
 	default:
 		return "", sdk.NotifyInfo, false
@@ -972,6 +1052,7 @@ func metadataBool(metadata map[string]any, keys ...string) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -990,6 +1071,7 @@ func metadataInt(metadata map[string]any, keys ...string) int {
 			return int(value)
 		}
 	}
+
 	return 0
 }
 

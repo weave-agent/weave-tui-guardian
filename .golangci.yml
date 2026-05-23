@@ -159,7 +159,7 @@ linters:
         text: "G306:"
       - linters:
           - errcheck
-        text: "Error return value of .*\.Close.* is not checked"
+        text: 'Error return value of .*\.Close.* is not checked'
     paths:
       - vendor
       - third_party$

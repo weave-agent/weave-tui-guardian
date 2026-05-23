@@ -92,11 +92,11 @@ Create `tui-guardian`, replacing `tui-sandbox` as the UI surface for safety cont
 - [x] run `go test ./...` - must pass before task 7
 
 ### Task 7: Verify acceptance criteria
-- [ ] verify no old `sandbox.cycle` or `sandbox.mode.change` behavior remains
-- [ ] verify all approvals and expansions use request IDs
-- [ ] run full test suite with `go test ./...`
-- [ ] run linter if configured
-- [ ] update README.md with commands, keybinding, and UI behavior
+- [x] verify no old `sandbox.cycle` or `sandbox.mode.change` behavior remains
+- [x] verify all approvals and expansions use request IDs
+- [x] run full test suite with `go test ./...`
+- [x] run linter if configured
+- [x] update README.md with commands, keybinding, and UI behavior
 
 ## Technical Details
 

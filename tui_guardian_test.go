@@ -75,6 +75,7 @@ func (m *mockTUIAPI) PanelVisible(id string) bool {
 	defer m.mu.Unlock()
 
 	_, ok := m.panels[id]
+
 	return ok
 }
 
@@ -131,8 +132,10 @@ func (m *mockUI) Select(title string, items []string, _ ...sdk.SelectOption) (in
 	defer m.mu.Unlock()
 
 	m.selectTitle = title
+
 	m.selectItems = append([]string(nil), items...)
 	m.selectCalls++
+
 	return m.selectIndex, m.selectErr
 }
 
@@ -282,26 +285,40 @@ func (m *mockBus) publishedPayloads(topic string) []any {
 	defer m.mu.Unlock()
 
 	payloads := make([]any, 0)
+
 	for _, ev := range m.events {
 		if ev.Topic == topic {
 			payloads = append(payloads, ev.Payload)
 		}
 	}
+
 	return payloads
 }
 
-func (m *mockUI) status(key string) string {
+func (m *mockBus) handlerTopics() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.statuses[key]
+	topics := make([]string, 0, len(m.handlers))
+	for topic := range m.handlers {
+		topics = append(topics, topic)
+	}
+
+	return topics
 }
 
-func (m *mockUI) command(name string) func(string) error {
+func (m *mockUI) status() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.commands[name]
+	return m.statuses[statusKey]
+}
+
+func (m *mockUI) command() func(string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.commands[guardianCommand]
 }
 
 func (m *mockUI) notifications() []mockNotice {
@@ -344,6 +361,7 @@ func (m *mockTUIAPI) panel(id string) (mockPanel, bool) {
 	defer m.mu.Unlock()
 
 	panel, ok := m.panels[id]
+
 	return panel, ok
 }
 
@@ -361,9 +379,11 @@ func TestUIExtensionRegistered(t *testing.T) {
 	require.NotEmpty(t, extensions)
 
 	var found bool
+
 	for _, extension := range extensions {
 		if extension.Name() == extensionName {
 			found = true
+
 			assert.IsType(t, &TUIGuardian{}, extension)
 		}
 	}
@@ -392,6 +412,30 @@ func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
 	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
 	assert.Equal(t, []string{"ctrl+s"}, ui.keybindings()[0].Keys)
 	assert.Equal(t, "Open Guardian panel", ui.keybindings()[0].Description)
+}
+
+func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	const (
+		legacySandboxCycleTopic      = "sandbox.cycle"
+		legacySandboxModeChangeTopic = "sandbox.mode.change"
+	)
+
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	require.Len(t, ui.keybindings(), 1)
+	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
+	assert.NotContains(t, ui.keybindings()[0].Keys, legacySandboxCycleTopic)
+	assert.NotContains(t, bus.handlerTopics(), legacySandboxCycleTopic)
+	assert.NotContains(t, bus.handlerTopics(), legacySandboxModeChangeTopic)
+
+	require.NoError(t, ui.command()(""))
+	assert.Empty(t, bus.publishedPayloads(legacySandboxCycleTopic))
+	assert.Empty(t, bus.publishedPayloads(legacySandboxModeChangeTopic))
 }
 
 func TestTUIGuardianRegisterTUIShowsPanelOnOpenEventAndRequestsSnapshot(t *testing.T) {
@@ -423,12 +467,12 @@ func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *tes
 	bus.Publish(sdk.NewEvent(sdk.GuardianRegisteredTopic, &mockGuardian{
 		snapshot: sdk.GuardianSnapshot{CurrentProfile: "auto"},
 	}))
-	assert.Equal(t, "G:auto | SB:off", ui.status(statusKey))
+	assert.Equal(t, "G:auto | SB:off", ui.status())
 
 	bus.Publish(sdk.NewEvent(sdk.SandboxRegisteredTopic, &mockSandboxer{
 		status: sdk.SandboxStatus{Availability: sdk.SandboxAvailabilityAvailable},
 	}))
-	assert.Equal(t, "G:auto | SB:on", ui.status(statusKey))
+	assert.Equal(t, "G:auto | SB:on", ui.status())
 }
 
 func TestTUIGuardianRegisterWithBusRegistersGuardianCommand(t *testing.T) {
@@ -437,7 +481,7 @@ func TestTUIGuardianRegisterWithBusRegistersGuardianCommand(t *testing.T) {
 
 	New().RegisterWithBus(ui, bus)
 
-	require.NotNil(t, ui.command(guardianCommand))
+	require.NotNil(t, ui.command())
 }
 
 func TestGuardianCommandOpensPanelRequestsSnapshotAndShowsSummary(t *testing.T) {
@@ -459,7 +503,7 @@ func TestGuardianCommandOpensPanelRequestsSnapshotAndShowsSummary(t *testing.T) 
 		},
 	}))
 
-	require.NoError(t, ui.command(guardianCommand)(""))
+	require.NoError(t, ui.command()(""))
 
 	assert.Len(t, bus.publishedPayloads(guardianPanelOpenTopic), 1)
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
@@ -473,7 +517,7 @@ func TestGuardianProfileCommandPublishesProfileChange(t *testing.T) {
 	guardian := New()
 	guardian.RegisterWithBus(ui, bus)
 
-	require.NoError(t, ui.command(guardianCommand)("profile yolo"))
+	require.NoError(t, ui.command()("profile yolo"))
 
 	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
 	require.Len(t, payloads, 1)
@@ -481,7 +525,7 @@ func TestGuardianProfileCommandPublishesProfileChange(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "ask", change.PreviousProfile)
 	assert.Equal(t, "yolo", change.CurrentProfile)
-	assert.Equal(t, "G:yolo | SB:off", ui.status(statusKey))
+	assert.Equal(t, "G:yolo | SB:off", ui.status())
 	require.NotEmpty(t, ui.notifications())
 	assert.Equal(t, "Guardian profile changed: ask -> yolo", ui.notifications()[0].message)
 }
@@ -498,7 +542,7 @@ func TestGuardianProfileChangeEventUpdatesStatusAndNotifies(t *testing.T) {
 		CurrentProfile:  "auto",
 	}))
 
-	assert.Equal(t, "G:auto | SB:off", ui.status(statusKey))
+	assert.Equal(t, "G:auto | SB:off", ui.status())
 	require.NotEmpty(t, ui.notifications())
 	assert.Equal(t, "Guardian profile changed: ask -> auto", ui.notifications()[0].message)
 	assert.Equal(t, sdk.NotifyInfo, ui.notifications()[0].level)
@@ -515,13 +559,13 @@ func TestSandboxStatusEventUpdatesCompactStatus(t *testing.T) {
 		Availability: sdk.SandboxAvailabilityAvailable,
 	}))
 
-	assert.Equal(t, "G:ask | SB:on", ui.status(statusKey))
+	assert.Equal(t, "G:ask | SB:on", ui.status())
 
 	bus.Publish(sdk.NewEvent(sdk.SandboxStatusTopic, sdk.SandboxStatus{
 		Availability: sdk.SandboxAvailabilityDegraded,
 	}))
 
-	assert.Equal(t, "G:ask | SB:degraded", ui.status(statusKey))
+	assert.Equal(t, "G:ask | SB:degraded", ui.status())
 }
 
 func TestGuardianProfileCommandRequiresName(t *testing.T) {
@@ -529,7 +573,7 @@ func TestGuardianProfileCommandRequiresName(t *testing.T) {
 	bus := newMockBus()
 	New().RegisterWithBus(ui, bus)
 
-	err := ui.command(guardianCommand)("profile")
+	err := ui.command()("profile")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "usage: /guardian profile <name>")
@@ -555,7 +599,7 @@ func TestGuardianGrantsCommandRequestsSnapshotAndShowsCachedGrants(t *testing.T)
 		},
 	}))
 
-	require.NoError(t, ui.command(guardianCommand)("grants"))
+	require.NoError(t, ui.command()("grants"))
 
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 	require.NotEmpty(t, ui.notifications())
@@ -568,14 +612,14 @@ func TestGuardianClearGrantsCommandPublishesClearRequest(t *testing.T) {
 	guardian := New()
 	guardian.RegisterWithBus(ui, bus)
 
-	require.NoError(t, ui.command(guardianCommand)("clear-grants"))
+	require.NoError(t, ui.command()("clear-grants"))
 
 	payloads := bus.publishedPayloads(sdk.GuardianClearGrantsTopic)
 	require.Len(t, payloads, 1)
-	clear, ok := payloads[0].(sdk.GuardianClearGrantsRequest)
+	clearRequest, ok := payloads[0].(sdk.GuardianClearGrantsRequest)
 	require.True(t, ok)
-	assert.Empty(t, clear.GrantIDs)
-	assert.Empty(t, clear.Scope)
+	assert.Empty(t, clearRequest.GrantIDs)
+	assert.Empty(t, clearRequest.Scope)
 	require.NotEmpty(t, ui.notifications())
 	assert.Equal(t, "Guardian grants cleared", ui.notifications()[0].message)
 }
@@ -715,6 +759,7 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	_, cmd := panel.drawer.Update(tea.KeyPressMsg{Code: '4', Text: "4"})
 
 	require.Nil(t, cmd)
+
 	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
 	require.Len(t, payloads, 1)
 	change, ok := payloads[0].(sdk.GuardianProfileChange)
@@ -742,6 +787,7 @@ func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
 
 	panel, ok := api.panel(guardianPanelID)
 	require.True(t, ok)
+
 	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 
@@ -770,7 +816,7 @@ func TestGuardianCommandRejectsUnknownSubcommand(t *testing.T) {
 	bus := newMockBus()
 	New().RegisterWithBus(ui, bus)
 
-	err := ui.command(guardianCommand)("wat")
+	err := ui.command()("wat")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown guardian command: wat")
@@ -866,6 +912,21 @@ func TestTUIGuardianIgnoresInvalidGuardianApprovalPayloads(t *testing.T) {
 			DecisionID: "decision-1",
 		},
 	}))
+
+	assert.Never(t, func() bool {
+		return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
+	}, 20*time.Millisecond, time.Millisecond)
+}
+
+func TestTUIGuardianRequiresGuardianApprovalRequestID(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	approval := guardianApprovalRequest()
+	approval.Approval.Request.ID = ""
+
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, approval))
 
 	assert.Never(t, func() bool {
 		return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
@@ -1031,6 +1092,7 @@ func requireGuardianApprovalResolution(t *testing.T, bus *mockBus) sdk.GuardianA
 	t.Helper()
 
 	var payloads []any
+
 	require.Eventually(t, func() bool {
 		payloads = bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)
 		return len(payloads) == 1
@@ -1038,6 +1100,7 @@ func requireGuardianApprovalResolution(t *testing.T, bus *mockBus) sdk.GuardianA
 
 	resolution, ok := payloads[0].(sdk.GuardianApprovalResolution)
 	require.True(t, ok)
+
 	return resolution
 }
 
@@ -1045,6 +1108,7 @@ func requireSandboxExpansionResolution(t *testing.T, bus *mockBus) sdk.SandboxEx
 	t.Helper()
 
 	var payloads []any
+
 	require.Eventually(t, func() bool {
 		payloads = bus.publishedPayloads(sdk.SandboxExpansionResolutionTopic)
 		return len(payloads) == 1
@@ -1052,6 +1116,7 @@ func requireSandboxExpansionResolution(t *testing.T, bus *mockBus) sdk.SandboxEx
 
 	resolution, ok := payloads[0].(sdk.SandboxExpansionResolution)
 	require.True(t, ok)
+
 	return resolution
 }
 

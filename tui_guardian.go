@@ -32,6 +32,7 @@ const (
 
 	guardianPanelOpenTopic = "guardian.panel.open"
 	maxRecentDecisions     = 8
+	snapshotTimeout        = time.Second
 
 	approvalAllowOnceOption       = "Allow once"
 	approvalAllowSessionOption    = "Allow similar for session"
@@ -207,7 +208,10 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 			return nil
 		}
 
-		snapshot, err := guardian.Snapshot(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), snapshotTimeout)
+		defer cancel()
+
+		snapshot, err := guardian.Snapshot(ctx)
 		if err != nil {
 			return fmt.Errorf("guardian snapshot: %w", err)
 		}
@@ -242,11 +246,8 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 			return nil
 		}
 
-		if !g.isKnownProfile(change.CurrentProfile) {
-			return nil
-		}
-
 		previous := g.currentProfile()
+		g.addProfile(change.CurrentProfile)
 		g.setProfile(change.CurrentProfile)
 		ui.SetStatus(statusKey, g.statusText())
 		g.refreshPanel()
@@ -544,6 +545,18 @@ func (g *TUIGuardian) isKnownProfile(profile string) bool {
 	return slices.Contains(g.profiles, profile)
 }
 
+func (g *TUIGuardian) addProfile(profile string) {
+	profile = safeDisplay(profile)
+	if profile == "" || g.isKnownProfile(profile) {
+		return
+	}
+
+	g.mu.Lock()
+	g.profiles = append(g.profiles, profile)
+	sort.Strings(g.profiles)
+	g.mu.Unlock()
+}
+
 func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {
 	payload, ok := ev.Payload.(sdk.GuardianApprovalRequest)
 	if !ok {
@@ -589,7 +602,13 @@ func isValidGuardianApproval(approval sdk.GuardianApproval) bool {
 }
 
 func isValidSandboxExpansionRequest(req sdk.SandboxExpansionRequest) bool {
-	if req.ID == "" || (len(req.Filesystem) == 0 && len(req.Network) == 0) {
+	if req.ID == "" {
+		return false
+	}
+
+	hasExpansionTarget := len(req.Filesystem) > 0 || len(req.Network) > 0 ||
+		strings.TrimSpace(req.Command) != "" || strings.TrimSpace(req.WorkingDir) != ""
+	if !hasExpansionTarget {
 		return false
 	}
 

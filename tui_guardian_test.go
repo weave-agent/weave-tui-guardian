@@ -257,8 +257,9 @@ func (m *mockUI) ListThemes() []string {
 }
 
 type mockGuardian struct {
-	snapshot sdk.GuardianSnapshot
-	err      error
+	snapshot     sdk.GuardianSnapshot
+	err          error
+	snapshotFunc func(context.Context) (sdk.GuardianSnapshot, error)
 }
 
 func (m *mockGuardian) Decide(context.Context, sdk.GuardianRequest) (sdk.GuardianDecision, error) {
@@ -269,7 +270,11 @@ func (m *mockGuardian) Resolve(context.Context, string, sdk.GuardianResolution) 
 	return nil
 }
 
-func (m *mockGuardian) Snapshot(context.Context) (sdk.GuardianSnapshot, error) {
+func (m *mockGuardian) Snapshot(ctx context.Context) (sdk.GuardianSnapshot, error) {
+	if m.snapshotFunc != nil {
+		return m.snapshotFunc(ctx)
+	}
+
 	if m.err != nil {
 		return sdk.GuardianSnapshot{}, m.err
 	}
@@ -602,6 +607,26 @@ func TestTUIGuardianRegisterWithBusReportsInitialGuardianSnapshotError(t *testin
 	assert.Contains(t, bus.errors()[0].Error(), "guardian snapshot: snapshot failed")
 }
 
+func TestTUIGuardianRegisterWithBusTimesOutInitialGuardianSnapshot(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianRegisteredTopic, &mockGuardian{
+		snapshotFunc: func(ctx context.Context) (sdk.GuardianSnapshot, error) {
+			<-ctx.Done()
+			return sdk.GuardianSnapshot{}, ctx.Err()
+		},
+	}))
+
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+	require.Len(t, bus.errors(), 1)
+	assert.Contains(t, bus.errors()[0].Error(), "guardian snapshot: context deadline exceeded")
+}
+
 func TestTUIGuardianRegisterWithBusReportsInitialSandboxStatusError(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -711,7 +736,7 @@ func TestGuardianProfileChangeEventUpdatesStatusAndNotifies(t *testing.T) {
 	assert.Equal(t, sdk.NotifyInfo, ui.notifications()[0].level)
 }
 
-func TestGuardianProfileChangeEventIgnoresUnknownProfile(t *testing.T) {
+func TestGuardianProfileChangeEventAcceptsUnknownCustomProfile(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
 	guardian := New()
@@ -720,11 +745,15 @@ func TestGuardianProfileChangeEventIgnoresUnknownProfile(t *testing.T) {
 
 	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
 		PreviousProfile: "ask",
-		CurrentProfile:  "missing",
+		CurrentProfile:  "team",
 	}))
 
-	assert.Equal(t, "G:ask | SB:off", ui.status())
-	assert.Empty(t, ui.notifications())
+	assert.Equal(t, "G:team | SB:off", ui.status())
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian profile changed: ask -> team", ui.notifications()[0].message)
+
+	require.NoError(t, ui.command()("profile team"))
+	assert.Equal(t, "G:team | SB:off", ui.status())
 }
 
 func TestGuardianProfileCommandAcceptsSnapshotProfile(t *testing.T) {
@@ -1334,6 +1363,24 @@ func TestTUIGuardianPublishesRunUnsandboxedSandboxExpansionResolution(t *testing
 	}, ui.selectedItems())
 }
 
+func TestTUIGuardianShowsDialogForCommandOnlySandboxExpansion(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 0
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sdk.SandboxExpansionRequest{
+		ID:      "expansion-req-1",
+		Command: "go test ./...",
+	}))
+
+	resolution := requireSandboxExpansionResolution(t, bus)
+	assert.Equal(t, sdk.SandboxExpansionAllowed, resolution.State)
+	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+	assert.Contains(t, ui.selectedTitle(), "Expansion kind: command")
+	assert.Contains(t, ui.selectedTitle(), "Target: go test ./...")
+}
+
 func TestTUIGuardianPublishesDenySandboxExpansionResolution(t *testing.T) {
 	ui := newMockUI()
 	ui.selectIndex = 4
@@ -1378,7 +1425,6 @@ func TestTUIGuardianDeniesCorrelatableInvalidSandboxExpansionPayloads(t *testing
 	cases := map[string]sdk.SandboxExpansionRequest{
 		"request ID only":      {ID: "expansion-req-1"},
 		"request ID with tool": {ID: "expansion-req-1", ToolCallID: "tool-1"},
-		"command only":         {ID: "expansion-req-1", Command: "go test ./..."},
 		"empty filesystem path": {
 			ID:         "expansion-req-1",
 			Filesystem: []sdk.SandboxFilesystemExpansion{{Access: sdk.SandboxFilesystemRead}},

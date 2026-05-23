@@ -61,11 +61,11 @@ Create `tui-guardian`, replacing `tui-sandbox` as the UI surface for safety cont
 - [x] run `go test ./...` - must pass before task 3
 
 ### Task 3: Implement sandbox expansion dialog
-- [ ] listen for typed `sandbox.expansion.request` events
-- [ ] render expansion prompt with command, expansion kind, target, reason, and available scopes
-- [ ] publish typed expansion resolution events for allow once, allow session, add sandbox rule to profile, run unsandboxed once, and deny
-- [ ] write tests for all expansion choices, invalid payloads, and dialog errors
-- [ ] run `go test ./...` - must pass before task 4
+- [x] listen for typed `sandbox.expansion.request` events
+- [x] render expansion prompt with command, expansion kind, target, reason, and available scopes
+- [x] publish typed expansion resolution events for allow once, allow session, add sandbox rule to profile, run unsandboxed once, and deny
+- [x] write tests for all expansion choices, invalid payloads, and dialog errors
+- [x] run `go test ./...` - must pass before task 4
 
 ### Task 4: Implement slash commands and keybinding
 - [ ] register `/guardian` command to open the Guardian panel or show summary

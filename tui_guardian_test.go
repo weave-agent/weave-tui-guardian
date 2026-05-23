@@ -376,6 +376,107 @@ func TestTUIGuardianDeniesGuardianApprovalOnDialogError(t *testing.T) {
 	assert.Contains(t, resolution.Resolution.Reason, "closed")
 }
 
+func TestTUIGuardianPublishesAllowOnceSandboxExpansionResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 0
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sandboxExpansionRequest()))
+
+	resolution := requireSandboxExpansionResolution(t, bus)
+	assert.Equal(t, sdk.SandboxExpansionAllowed, resolution.State)
+	assert.Equal(t, expansionResolutionReasonAllow, resolution.Reason)
+	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+	assert.Equal(t, expansionScopeOnce, resolution.Metadata["scope"])
+	assertSandboxExpansionDialog(t, ui)
+}
+
+func TestTUIGuardianPublishesSessionSandboxExpansionResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 1
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sandboxExpansionRequest()))
+
+	resolution := requireSandboxExpansionResolution(t, bus)
+	assert.Equal(t, sdk.SandboxExpansionAllowed, resolution.State)
+	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+	assert.Equal(t, expansionScopeSession, resolution.Metadata["scope"])
+}
+
+func TestTUIGuardianPublishesProfileSandboxExpansionResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 2
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sandboxExpansionRequest()))
+
+	resolution := requireSandboxExpansionResolution(t, bus)
+	assert.Equal(t, sdk.SandboxExpansionAllowed, resolution.State)
+	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+	assert.Equal(t, expansionScopeProfile, resolution.Metadata["scope"])
+}
+
+func TestTUIGuardianPublishesRunUnsandboxedSandboxExpansionResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 3
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sandboxExpansionRequest()))
+
+	resolution := requireSandboxExpansionResolution(t, bus)
+	assert.Equal(t, sdk.SandboxExpansionAllowed, resolution.State)
+	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+	assert.Equal(t, expansionScopeUnsandboxedOnce, resolution.Metadata["scope"])
+	assert.Equal(t, true, resolution.Metadata["run_unsandboxed"])
+}
+
+func TestTUIGuardianPublishesDenySandboxExpansionResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 4
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sandboxExpansionRequest()))
+
+	resolution := requireSandboxExpansionResolution(t, bus)
+	assert.Equal(t, sdk.SandboxExpansionDenied, resolution.State)
+	assert.Equal(t, expansionResolutionReasonDeny, resolution.Reason)
+	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+	assert.Empty(t, resolution.Metadata["scope"])
+}
+
+func TestTUIGuardianIgnoresInvalidSandboxExpansionPayloads(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, "expansion"))
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sdk.SandboxExpansionRequest{}))
+
+	assert.Never(t, func() bool {
+		return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.SandboxExpansionResolutionTopic)) > 0
+	}, 20*time.Millisecond, time.Millisecond)
+}
+
+func TestTUIGuardianDeniesSandboxExpansionOnDialogError(t *testing.T) {
+	ui := newMockUI()
+	ui.selectErr = errors.New("closed")
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sandboxExpansionRequest()))
+
+	resolution := requireSandboxExpansionResolution(t, bus)
+	assert.Equal(t, sdk.SandboxExpansionDenied, resolution.State)
+	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+	assert.Contains(t, resolution.Reason, "closed")
+}
+
 func guardianApprovalRequest() sdk.GuardianApprovalRequest {
 	return sdk.GuardianApprovalRequest{
 		Approval: sdk.GuardianApproval{
@@ -401,6 +502,22 @@ func guardianApprovalRequest() sdk.GuardianApprovalRequest {
 	}
 }
 
+func sandboxExpansionRequest() sdk.SandboxExpansionRequest {
+	return sdk.SandboxExpansionRequest{
+		ID:         "expansion-req-1",
+		ToolCallID: "tool-1",
+		Command:    "go test ./...",
+		WorkingDir: "/repo",
+		Reason:     "needs module cache and proxy access",
+		Filesystem: []sdk.SandboxFilesystemExpansion{
+			{Path: "/Users/andrey/go/pkg/mod", Access: sdk.SandboxFilesystemReadWrite},
+		},
+		Network: []sdk.SandboxNetworkExpansion{
+			{Host: "proxy.example.com", Ports: []string{"443"}, Access: sdk.SandboxNetworkConnect},
+		},
+	}
+}
+
 func requireGuardianApprovalResolution(t *testing.T, bus *mockBus) sdk.GuardianApprovalResolution {
 	t.Helper()
 
@@ -411,6 +528,20 @@ func requireGuardianApprovalResolution(t *testing.T, bus *mockBus) sdk.GuardianA
 	}, time.Second, time.Millisecond)
 
 	resolution, ok := payloads[0].(sdk.GuardianApprovalResolution)
+	require.True(t, ok)
+	return resolution
+}
+
+func requireSandboxExpansionResolution(t *testing.T, bus *mockBus) sdk.SandboxExpansionResolution {
+	t.Helper()
+
+	var payloads []any
+	require.Eventually(t, func() bool {
+		payloads = bus.publishedPayloads(sdk.SandboxExpansionResolutionTopic)
+		return len(payloads) == 1
+	}, time.Second, time.Millisecond)
+
+	resolution, ok := payloads[0].(sdk.SandboxExpansionResolution)
 	require.True(t, ok)
 	return resolution
 }
@@ -432,4 +563,23 @@ func assertGuardianApprovalDialog(t *testing.T, ui *mockUI) {
 	assert.Contains(t, title, "Rule: package.publish")
 	assert.Contains(t, title, "Risk: high")
 	assert.Contains(t, title, "Evidence: command=npm publish, cwd=/repo")
+}
+
+func assertSandboxExpansionDialog(t *testing.T, ui *mockUI) {
+	t.Helper()
+
+	assert.Equal(t, []string{
+		expansionAllowOnceOption,
+		expansionAllowSessionOption,
+		expansionAllowProfileOption,
+		expansionRunUnsandboxedOption,
+		expansionDenyOption,
+	}, ui.selectedItems())
+
+	title := ui.selectedTitle()
+	assert.Contains(t, title, "Command: go test ./...")
+	assert.Contains(t, title, "Expansion kind: filesystem, network")
+	assert.Contains(t, title, "Target: read_write:/Users/andrey/go/pkg/mod; connect:proxy.example.com:443")
+	assert.Contains(t, title, "Reason: needs module cache and proxy access")
+	assert.Contains(t, title, "Available scopes: once, session, profile, unsandboxed once")
 }

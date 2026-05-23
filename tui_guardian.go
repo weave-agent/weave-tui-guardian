@@ -25,6 +25,18 @@ const (
 	approvalDenyOption            = "Deny"
 	approvalResolutionReasonAllow = "approved from guardian dialog"
 	approvalResolutionReasonDeny  = "denied from guardian dialog"
+
+	expansionAllowOnceOption       = "Allow once"
+	expansionAllowSessionOption    = "Allow for session"
+	expansionAllowProfileOption    = "Add sandbox rule to profile"
+	expansionRunUnsandboxedOption  = "Run unsandboxed once"
+	expansionDenyOption            = "Deny"
+	expansionResolutionReasonAllow = "approved from sandbox expansion dialog"
+	expansionResolutionReasonDeny  = "denied from sandbox expansion dialog"
+	expansionScopeOnce             = "once"
+	expansionScopeSession          = "session"
+	expansionScopeProfile          = "profile"
+	expansionScopeUnsandboxedOnce  = "unsandboxed_once"
 )
 
 type guardianStatus struct {
@@ -67,6 +79,11 @@ func (g *TUIGuardian) Register(ui sdk.UI) {
 func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 	bus.On(sdk.GuardianApprovalRequestTopic, func(ev sdk.Event) error {
 		go g.handleGuardianApproval(ui, bus, ev)
+		return nil
+	})
+
+	bus.On(sdk.SandboxExpansionRequestTopic, func(ev sdk.Event) error {
+		go g.handleSandboxExpansion(ui, bus, ev)
 		return nil
 	})
 
@@ -115,6 +132,46 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 
 		return nil
 	})
+}
+
+func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {
+	payload, ok := ev.Payload.(sdk.SandboxExpansionRequest)
+	if !ok || !isValidSandboxExpansionRequest(payload) {
+		return
+	}
+
+	items := []string{
+		expansionAllowOnceOption,
+		expansionAllowSessionOption,
+		expansionAllowProfileOption,
+		expansionRunUnsandboxedOption,
+		expansionDenyOption,
+	}
+
+	idx, err := ui.Select(formatSandboxExpansionTitle(payload), items, sdk.WithKeepContent())
+	if err != nil {
+		publishSandboxExpansionResolution(bus, payload, sdk.SandboxExpansionResolution{
+			State:  sdk.SandboxExpansionDenied,
+			Reason: fmt.Sprintf("%s: %v", expansionResolutionReasonDeny, err),
+		})
+		return
+	}
+
+	switch idx {
+	case 0:
+		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeOnce, false))
+	case 1:
+		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeSession, false))
+	case 2:
+		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeProfile, false))
+	case 3:
+		publishSandboxExpansionResolution(bus, payload, allowedSandboxExpansionResolution(payload.ID, expansionScopeUnsandboxedOnce, true))
+	default:
+		publishSandboxExpansionResolution(bus, payload, sdk.SandboxExpansionResolution{
+			State:  sdk.SandboxExpansionDenied,
+			Reason: expansionResolutionReasonDeny,
+		})
+	}
 }
 
 func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {
@@ -171,12 +228,41 @@ func isValidGuardianApproval(approval sdk.GuardianApproval) bool {
 	return approval.ID != "" && approval.DecisionID != "" && approval.Request.ID != ""
 }
 
+func isValidSandboxExpansionRequest(req sdk.SandboxExpansionRequest) bool {
+	return req.ID != "" && (len(req.Filesystem) > 0 || len(req.Network) > 0 || req.Command != "")
+}
+
+func allowedSandboxExpansionResolution(requestID, scope string, unsandboxed bool) sdk.SandboxExpansionResolution {
+	metadata := map[string]any{
+		"request_id": requestID,
+		"scope":      scope,
+	}
+	if unsandboxed {
+		metadata["run_unsandboxed"] = true
+	}
+
+	return sdk.SandboxExpansionResolution{
+		State:    sdk.SandboxExpansionAllowed,
+		Reason:   expansionResolutionReasonAllow,
+		Metadata: metadata,
+	}
+}
+
 func publishGuardianApprovalResolution(bus sdk.Bus, approval sdk.GuardianApproval, resolution sdk.GuardianResolution) {
 	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalResolutionTopic, sdk.GuardianApprovalResolution{
 		ApprovalID: approval.ID,
 		DecisionID: approval.DecisionID,
 		Resolution: resolution,
 	}))
+}
+
+func publishSandboxExpansionResolution(bus sdk.Bus, req sdk.SandboxExpansionRequest, resolution sdk.SandboxExpansionResolution) {
+	if resolution.Metadata == nil {
+		resolution.Metadata = make(map[string]any)
+	}
+	resolution.Metadata["request_id"] = req.ID
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionResolutionTopic, resolution))
 }
 
 func formatGuardianApprovalTitle(approval sdk.GuardianApproval) string {
@@ -201,6 +287,19 @@ func formatGuardianApprovalTitle(approval sdk.GuardianApproval) string {
 	return strings.Join(lines, "\n")
 }
 
+func formatSandboxExpansionTitle(req sdk.SandboxExpansionRequest) string {
+	lines := []string{"Sandbox: expand containment?", ""}
+	lines = append(lines, "Command: "+nonEmpty(truncate(req.Command, 120), req.ID))
+	lines = append(lines, "Expansion kind: "+sandboxExpansionKind(req))
+	lines = append(lines, "Target: "+sandboxExpansionTarget(req))
+	if req.Reason != "" {
+		lines = append(lines, "Reason: "+req.Reason)
+	}
+	lines = append(lines, "Available scopes: once, session, profile, unsandboxed once")
+
+	return strings.Join(lines, "\n")
+}
+
 func guardianApprovalTarget(req sdk.GuardianRequest) string {
 	switch {
 	case req.Command != "":
@@ -212,6 +311,44 @@ func guardianApprovalTarget(req sdk.GuardianRequest) string {
 	default:
 		return req.ID
 	}
+}
+
+func sandboxExpansionKind(req sdk.SandboxExpansionRequest) string {
+	kinds := make([]string, 0, 2)
+	if len(req.Filesystem) > 0 {
+		kinds = append(kinds, "filesystem")
+	}
+	if len(req.Network) > 0 {
+		kinds = append(kinds, "network")
+	}
+	if len(kinds) == 0 {
+		return "command"
+	}
+	return strings.Join(kinds, ", ")
+}
+
+func sandboxExpansionTarget(req sdk.SandboxExpansionRequest) string {
+	parts := make([]string, 0, len(req.Filesystem)+len(req.Network))
+	for _, fs := range req.Filesystem {
+		parts = append(parts, string(fs.Access)+":"+fs.Path)
+	}
+	for _, net := range req.Network {
+		target := net.Host
+		if len(net.Ports) > 0 {
+			if target != "" {
+				target += ":"
+			}
+			target += strings.Join(net.Ports, ",")
+		}
+		if target == "" {
+			target = "network"
+		}
+		parts = append(parts, string(net.Access)+":"+target)
+	}
+	if len(parts) == 0 {
+		return nonEmpty(truncate(req.Command, 120), req.ID)
+	}
+	return truncate(strings.Join(parts, "; "), 160)
 }
 
 func evidenceSummary(req sdk.GuardianRequest) string {

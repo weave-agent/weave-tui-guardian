@@ -76,12 +76,12 @@ Create `tui-guardian`, replacing `tui-sandbox` as the UI surface for safety cont
 - [x] run `go test ./...` - must pass before task 5
 
 ### Task 5: Implement TUI Guardian panel
-- [ ] implement TUI-specific extension registration if panel APIs are required
-- [ ] show current profile, sandbox status, recent decisions, and session grants
-- [ ] support profile selection for `ask`, `auto`, `yolo`, and custom profiles
-- [ ] request snapshots and refresh panel state from guardian snapshot events
-- [ ] write tests for panel state updates, profile selection messages, and grant clearing
-- [ ] run `go test ./...` - must pass before task 6
+- [x] implement TUI-specific extension registration if panel APIs are required
+- [x] show current profile, sandbox status, recent decisions, and session grants
+- [x] support profile selection for `ask`, `auto`, `yolo`, and custom profiles
+- [x] request snapshots and refresh panel state from guardian snapshot events
+- [x] write tests for panel state updates, profile selection messages, and grant clearing
+- [x] run `go test ./...` - must pass before task 6
 
 ### Task 6: Implement durable status updates
 - [ ] update status on `guardian.profile.change`

@@ -3,12 +3,16 @@ package tuiguardian
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	tui "github.com/weave-agent/weave-tui"
 	"github.com/weave-agent/weave/sdk"
 )
 
@@ -30,6 +34,87 @@ type mockUI struct {
 type mockNotice struct {
 	message string
 	level   sdk.NotifyLevel
+}
+
+type mockTUIAPI struct {
+	mu      sync.Mutex
+	panels  map[string]mockPanel
+	redraws int
+	order   []string
+}
+
+type mockPanel struct {
+	config tui.PanelConfig
+	drawer tui.PanelDrawer
+}
+
+func newMockTUIAPI() *mockTUIAPI {
+	return &mockTUIAPI{panels: make(map[string]mockPanel)}
+}
+
+func (m *mockTUIAPI) ShowPanel(config tui.PanelConfig, drawer tui.PanelDrawer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.panels[config.ID] = mockPanel{config: config, drawer: drawer}
+}
+
+func (m *mockTUIAPI) HidePanel(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.panels, id)
+}
+
+func (m *mockTUIAPI) RemovePanel(id string) {
+	m.HidePanel(id)
+}
+
+func (m *mockTUIAPI) PanelVisible(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	_, ok := m.panels[id]
+	return ok
+}
+
+func (m *mockTUIAPI) PanelTray() tui.PanelTrayAPI { return m }
+
+func (m *mockTUIAPI) SetOrder(ids []string) { m.order = append([]string(nil), ids...) }
+
+func (m *mockTUIAPI) GetOrder() []string { return append([]string(nil), m.order...) }
+
+func (m *mockTUIAPI) Theme() sdk.ThemeInfo { return sdk.ThemeInfo{} }
+
+func (m *mockTUIAPI) Size() (int, int) { return 80, 24 }
+
+func (m *mockTUIAPI) EditorText() string { return "" }
+
+func (m *mockTUIAPI) SetEditorText(string) {}
+
+func (m *mockTUIAPI) PasteToEditor(string) {}
+
+func (m *mockTUIAPI) RegisterRichRenderer(string, tui.RichToolRenderer) {}
+
+func (m *mockTUIAPI) RegisterMessageRenderer(string, sdk.MessageRenderer) {}
+
+func (m *mockTUIAPI) SetFooter(tui.TUIComponent) {}
+
+func (m *mockTUIAPI) SetHeader(tui.TUIComponent) {}
+
+func (m *mockTUIAPI) OnTerminalInput(func(tui.KeyEvent)) {}
+
+func (m *mockTUIAPI) AddAutocomplete(tui.AutocompleteProvider) {}
+
+func (m *mockTUIAPI) SetWorkingFrames([]string, time.Duration) {}
+
+func (m *mockTUIAPI) RegisterTheme(string, tui.ThemeDef) error { return nil }
+
+func (m *mockTUIAPI) RequestRedraw() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.redraws++
 }
 
 func newMockUI() *mockUI {
@@ -254,6 +339,21 @@ func (m *mockUI) selectedCalls() int {
 	return m.selectCalls
 }
 
+func (m *mockTUIAPI) panel(id string) (mockPanel, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	panel, ok := m.panels[id]
+	return panel, ok
+}
+
+func (m *mockTUIAPI) redrawCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.redraws
+}
+
 func TestUIExtensionRegistered(t *testing.T) {
 	assert.Contains(t, sdk.ListUIExtensions(), extensionName)
 
@@ -292,6 +392,25 @@ func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
 	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
 	assert.Equal(t, []string{"ctrl+s"}, ui.keybindings()[0].Keys)
 	assert.Equal(t, "Open Guardian panel", ui.keybindings()[0].Description)
+}
+
+func TestTUIGuardianRegisterTUIShowsPanelOnOpenEventAndRequestsSnapshot(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+
+	panel, ok := api.panel(guardianPanelID)
+	require.True(t, ok)
+	assert.Equal(t, "Guardian", panel.config.Title)
+	assert.Equal(t, tui.TrayOnly, panel.config.Placement)
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
+	assert.Equal(t, 1, api.redrawCount())
 }
 
 func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *testing.T) {
@@ -421,6 +540,120 @@ func TestGuardianClearGrantsCommandPublishesClearRequest(t *testing.T) {
 	assert.Empty(t, clear.Scope)
 	require.NotEmpty(t, ui.notifications())
 	assert.Equal(t, "Guardian grants cleared", ui.notifications()[0].message)
+}
+
+func TestGuardianPanelStateUpdatesFromSnapshotStatusAndDecisions(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "team",
+		Profiles: map[string]sdk.GuardianProfile{
+			"team": {Name: "team"},
+		},
+		Grants: []sdk.GuardianGrant{
+			{
+				ID:    "grant-1",
+				Scope: sdk.GuardianGrantScopeSession,
+				Request: sdk.GuardianRequest{
+					ID:      "request-1",
+					Command: "go test ./...",
+				},
+			},
+		},
+	}))
+	bus.Publish(sdk.NewEvent(sdk.SandboxStatusTopic, sdk.SandboxStatus{Availability: sdk.SandboxAvailabilityAvailable}))
+	bus.Publish(sdk.NewEvent(sdk.GuardianDecisionTopic, sdk.GuardianDecision{
+		ID:        "decision-1",
+		RequestID: "request-2",
+		Action:    sdk.GuardianDecisionBlock,
+		Profile:   "team",
+		Reason:    "blocked by policy",
+	}))
+
+	lines := strings.Join(guardian.panelLines(), "\n")
+	assert.Contains(t, lines, "Profile: team")
+	assert.Contains(t, lines, "Sandbox: on")
+	assert.Contains(t, lines, "4. * team")
+	assert.Contains(t, lines, "grant-1 go test ./...")
+	assert.Contains(t, lines, "block profile=team blocked by policy request=request-2")
+}
+
+func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Profiles: map[string]sdk.GuardianProfile{
+			"team": {Name: "team"},
+		},
+	}))
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+
+	panel, ok := api.panel(guardianPanelID)
+	require.True(t, ok)
+	assert.True(t, panel.drawer.Handles(tea.KeyPressMsg{Code: '4', Text: "4"}))
+	_, cmd := panel.drawer.Update(tea.KeyPressMsg{Code: '4', Text: "4"})
+
+	require.Nil(t, cmd)
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 1)
+	change, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "ask", change.PreviousProfile)
+	assert.Equal(t, "team", change.CurrentProfile)
+	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: team")
+}
+
+func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Grants: []sdk.GuardianGrant{
+			{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession},
+		},
+	}))
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+
+	panel, ok := api.panel(guardianPanelID)
+	require.True(t, ok)
+	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
+
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 2)
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianClearGrantsTopic), 1)
+	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Session grants:\n  none")
+}
+
+func TestGuardianPanelDrawerDrawsStableContent(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("auto")
+	guardian.setSandbox("on")
+	drawer := &guardianPanelDrawer{guardian: guardian}
+	screen := uv.NewScreenBuffer(40, 8)
+
+	drawer.Draw(screen, uv.Rect(0, 0, 40, 8))
+
+	rendered := screen.Render()
+	assert.Contains(t, rendered, "Guardian")
+	assert.Contains(t, rendered, "Profile: auto")
+	assert.Contains(t, rendered, "Sandbox: on")
 }
 
 func TestGuardianCommandRejectsUnknownSubcommand(t *testing.T) {

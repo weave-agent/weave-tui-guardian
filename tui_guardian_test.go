@@ -2,7 +2,10 @@ package tuiguardian
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -10,22 +13,36 @@ import (
 )
 
 type mockUI struct {
+	mu        sync.Mutex
 	statuses  map[string]string
 	commands  map[string]func(string) error
 	renderers map[string]sdk.ToolRenderer
 	bindings  []sdk.Keybinding
+
+	selectTitle string
+	selectItems []string
+	selectIndex int
+	selectErr   error
+	selectCalls int
 }
 
 func newMockUI() *mockUI {
 	return &mockUI{
-		statuses:  make(map[string]string),
-		commands:  make(map[string]func(string) error),
-		renderers: make(map[string]sdk.ToolRenderer),
+		statuses:    make(map[string]string),
+		commands:    make(map[string]func(string) error),
+		renderers:   make(map[string]sdk.ToolRenderer),
+		selectIndex: -1,
 	}
 }
 
-func (m *mockUI) Select(string, []string, ...sdk.SelectOption) (int, error) {
-	return -1, nil
+func (m *mockUI) Select(title string, items []string, _ ...sdk.SelectOption) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.selectTitle = title
+	m.selectItems = append([]string(nil), items...)
+	m.selectCalls++
+	return m.selectIndex, m.selectErr
 }
 
 func (m *mockUI) Confirm(string, ...sdk.ConfirmOption) (bool, error) {
@@ -45,6 +62,9 @@ func (m *mockUI) Editor(string, string, ...sdk.EditorOption) (string, error) {
 }
 
 func (m *mockUI) SetStatus(key, text string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.statuses[key] = text
 }
 
@@ -59,14 +79,23 @@ func (m *mockUI) SetWorking(string) {}
 func (m *mockUI) ClearWorking() {}
 
 func (m *mockUI) RegisterCommand(name string, handler func(string) error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.commands[name] = handler
 }
 
 func (m *mockUI) RegisterRenderer(toolName string, renderer sdk.ToolRenderer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.renderers[toolName] = renderer
 }
 
 func (m *mockUI) RegisterKeybinding(kb sdk.Keybinding) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.bindings = append(m.bindings, kb)
 }
 
@@ -115,6 +144,7 @@ func (m *mockSandboxer) ResolveExpansion(context.Context, string, sdk.SandboxExp
 }
 
 type mockBus struct {
+	mu       sync.Mutex
 	handlers map[string][]sdk.Handler
 	events   []sdk.Event
 }
@@ -124,13 +154,20 @@ func newMockBus() *mockBus {
 }
 
 func (m *mockBus) Publish(ev sdk.Event) {
+	m.mu.Lock()
 	m.events = append(m.events, ev)
-	for _, handler := range m.handlers[ev.Topic] {
+	handlers := append([]sdk.Handler(nil), m.handlers[ev.Topic]...)
+	m.mu.Unlock()
+
+	for _, handler := range handlers {
 		_ = handler(ev)
 	}
 }
 
 func (m *mockBus) On(topic string, handler sdk.Handler) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.handlers[topic] = append(m.handlers[topic], handler)
 }
 
@@ -140,6 +177,47 @@ func (m *mockBus) Off(sdk.Handler) {}
 
 func (m *mockBus) Close() error {
 	return nil
+}
+
+func (m *mockBus) publishedPayloads(topic string) []any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	payloads := make([]any, 0)
+	for _, ev := range m.events {
+		if ev.Topic == topic {
+			payloads = append(payloads, ev.Payload)
+		}
+	}
+	return payloads
+}
+
+func (m *mockUI) status(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.statuses[key]
+}
+
+func (m *mockUI) selectedTitle() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.selectTitle
+}
+
+func (m *mockUI) selectedItems() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return append([]string(nil), m.selectItems...)
+}
+
+func (m *mockUI) selectedCalls() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.selectCalls
 }
 
 func TestUIExtensionRegistered(t *testing.T) {
@@ -181,12 +259,12 @@ func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *tes
 	bus.Publish(sdk.NewEvent(sdk.GuardianRegisteredTopic, &mockGuardian{
 		snapshot: sdk.GuardianSnapshot{CurrentProfile: "auto"},
 	}))
-	assert.Equal(t, "G:auto | SB:off", ui.statuses[statusKey])
+	assert.Equal(t, "G:auto | SB:off", ui.status(statusKey))
 
 	bus.Publish(sdk.NewEvent(sdk.SandboxRegisteredTopic, &mockSandboxer{
 		status: sdk.SandboxStatus{Availability: sdk.SandboxAvailabilityAvailable},
 	}))
-	assert.Equal(t, "G:auto | SB:on", ui.statuses[statusKey])
+	assert.Equal(t, "G:auto | SB:on", ui.status(statusKey))
 }
 
 func TestTUIGuardianRegisterWithBusIgnoresInvalidStatusPayloads(t *testing.T) {
@@ -207,4 +285,151 @@ func TestSandboxStatusLabel(t *testing.T) {
 	assert.Equal(t, "degraded", sandboxStatusLabel(sdk.SandboxStatus{Availability: sdk.SandboxAvailabilityDegraded}))
 	assert.Equal(t, "off", sandboxStatusLabel(sdk.SandboxStatus{Availability: sdk.SandboxAvailabilityUnavailable}))
 	assert.Equal(t, "off", sandboxStatusLabel(sdk.SandboxStatus{}))
+}
+
+func TestTUIGuardianPublishesAllowOnceGuardianApprovalResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 0
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, "approval-1", resolution.ApprovalID)
+	assert.Equal(t, "decision-1", resolution.DecisionID)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeOnce, resolution.Resolution.Scope)
+	assert.Equal(t, approvalResolutionReasonAllow, resolution.Resolution.Reason)
+	assertGuardianApprovalDialog(t, ui)
+}
+
+func TestTUIGuardianPublishesSessionGrantGuardianApprovalResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 1
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeSession, resolution.Resolution.Scope)
+}
+
+func TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 2
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeProfile, resolution.Resolution.Scope)
+}
+
+func TestTUIGuardianPublishesDenyGuardianApprovalResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 3
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
+	assert.Empty(t, resolution.Resolution.Scope)
+	assert.Equal(t, approvalResolutionReasonDeny, resolution.Resolution.Reason)
+}
+
+func TestTUIGuardianIgnoresInvalidGuardianApprovalPayloads(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, "approval"))
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, sdk.GuardianApprovalRequest{}))
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, sdk.GuardianApprovalRequest{
+		Approval: sdk.GuardianApproval{
+			ID:         "approval-1",
+			DecisionID: "decision-1",
+		},
+	}))
+
+	assert.Never(t, func() bool {
+		return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
+	}, 20*time.Millisecond, time.Millisecond)
+}
+
+func TestTUIGuardianDeniesGuardianApprovalOnDialogError(t *testing.T) {
+	ui := newMockUI()
+	ui.selectErr = errors.New("closed")
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
+	assert.Contains(t, resolution.Resolution.Reason, "closed")
+}
+
+func guardianApprovalRequest() sdk.GuardianApprovalRequest {
+	return sdk.GuardianApprovalRequest{
+		Approval: sdk.GuardianApproval{
+			ID:         "approval-1",
+			DecisionID: "decision-1",
+			Reason:     "requires approval",
+			Request: sdk.GuardianRequest{
+				ID:         "request-1",
+				ToolName:   "bash",
+				Action:     sdk.GuardianActionExec,
+				Command:    "npm publish",
+				WorkingDir: "/repo",
+				Metadata: map[string]any{
+					"rule_id": "package.publish",
+					"risk":    "high",
+					"evidence": map[string]any{
+						"command": "npm publish",
+						"cwd":     "/repo",
+					},
+				},
+			},
+		},
+	}
+}
+
+func requireGuardianApprovalResolution(t *testing.T, bus *mockBus) sdk.GuardianApprovalResolution {
+	t.Helper()
+
+	var payloads []any
+	require.Eventually(t, func() bool {
+		payloads = bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)
+		return len(payloads) == 1
+	}, time.Second, time.Millisecond)
+
+	resolution, ok := payloads[0].(sdk.GuardianApprovalResolution)
+	require.True(t, ok)
+	return resolution
+}
+
+func assertGuardianApprovalDialog(t *testing.T, ui *mockUI) {
+	t.Helper()
+
+	assert.Equal(t, []string{
+		approvalAllowOnceOption,
+		approvalAllowSessionOption,
+		approvalAllowProfileOption,
+		approvalDenyOption,
+	}, ui.selectedItems())
+
+	title := ui.selectedTitle()
+	assert.Contains(t, title, "Action: exec")
+	assert.Contains(t, title, "Target: npm publish")
+	assert.Contains(t, title, "Reason: requires approval")
+	assert.Contains(t, title, "Rule: package.publish")
+	assert.Contains(t, title, "Risk: high")
+	assert.Contains(t, title, "Evidence: command=npm publish, cwd=/repo")
 }

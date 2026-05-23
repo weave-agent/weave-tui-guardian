@@ -54,11 +54,11 @@ Create `tui-guardian`, replacing `tui-sandbox` as the UI surface for safety cont
 - [x] run `go test ./...` - must pass before task 2
 
 ### Task 2: Implement guardian approval dialog
-- [ ] listen for typed `guardian.approval.request` events
-- [ ] render approval prompt with action, command/tool, reason, rule, risk, and evidence summary
-- [ ] publish typed resolution events for allow once, allow similar for session, add rule to profile, and deny
-- [ ] write tests for approval, session grant, profile grant, denial, invalid payload, and dialog error behavior
-- [ ] run `go test ./...` - must pass before task 3
+- [x] listen for typed `guardian.approval.request` events
+- [x] render approval prompt with action, command/tool, reason, rule, risk, and evidence summary
+- [x] publish typed resolution events for allow once, allow similar for session, add rule to profile, and deny
+- [x] write tests for approval, session grant, profile grant, denial, invalid payload, and dialog error behavior
+- [x] run `go test ./...` - must pass before task 3
 
 ### Task 3: Implement sandbox expansion dialog
 - [ ] listen for typed `sandbox.expansion.request` events

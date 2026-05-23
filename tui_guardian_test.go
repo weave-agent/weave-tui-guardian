@@ -37,10 +37,11 @@ type mockNotice struct {
 }
 
 type mockTUIAPI struct {
-	mu      sync.Mutex
-	panels  map[string]mockPanel
-	redraws int
-	order   []string
+	mu            sync.Mutex
+	panels        map[string]mockPanel
+	redraws       int
+	order         []string
+	inputHandlers []func(tui.KeyEvent)
 }
 
 type mockPanel struct {
@@ -103,7 +104,12 @@ func (m *mockTUIAPI) SetFooter(tui.TUIComponent) {}
 
 func (m *mockTUIAPI) SetHeader(tui.TUIComponent) {}
 
-func (m *mockTUIAPI) OnTerminalInput(func(tui.KeyEvent)) {}
+func (m *mockTUIAPI) OnTerminalInput(handler func(tui.KeyEvent)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.inputHandlers = append(m.inputHandlers, handler)
+}
 
 func (m *mockTUIAPI) AddAutocomplete(tui.AutocompleteProvider) {}
 
@@ -116,6 +122,16 @@ func (m *mockTUIAPI) RequestRedraw() {
 	defer m.mu.Unlock()
 
 	m.redraws++
+}
+
+func (m *mockTUIAPI) sendKey(ev tui.KeyEvent) {
+	m.mu.Lock()
+	handlers := append([]func(tui.KeyEvent){}, m.inputHandlers...)
+	m.mu.Unlock()
+
+	for _, handler := range handlers {
+		handler(ev)
+	}
 }
 
 func newMockUI() *mockUI {
@@ -482,6 +498,23 @@ func TestTUIGuardianRegisterTUIShowsPanelOnOpenEventAndRequestsSnapshot(t *testi
 	assert.Equal(t, tui.TrayOnly, panel.config.Placement)
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 	assert.Equal(t, 1, api.redrawCount())
+}
+
+func TestTUIGuardianRegisterTUIOpensPanelOnCtrlS(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+
+	api.sendKey(tui.KeyEvent{String: "ctrl+s"})
+
+	panel, ok := api.panel()
+	require.True(t, ok)
+	assert.Equal(t, "Guardian", panel.config.Title)
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 }
 
 func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *testing.T) {
@@ -1008,6 +1041,25 @@ func TestTUIGuardianIgnoresInvalidGuardianApprovalPayloads(t *testing.T) {
 
 			return request
 		}(),
+	}
+
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			ui := newMockUI()
+			bus := newMockBus()
+			New().RegisterWithBus(ui, bus)
+
+			bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, payload))
+
+			assert.Never(t, func() bool {
+				return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
+			}, 20*time.Millisecond, time.Millisecond)
+		})
+	}
+}
+
+func TestTUIGuardianDeniesCorrelatableInvalidGuardianApprovalPayloads(t *testing.T) {
+	cases := map[string]sdk.GuardianApprovalRequest{
 		"missing nested request ID": func() sdk.GuardianApprovalRequest {
 			request := guardianApprovalRequest()
 			request.Approval.Request.ID = ""
@@ -1024,9 +1076,12 @@ func TestTUIGuardianIgnoresInvalidGuardianApprovalPayloads(t *testing.T) {
 
 			bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, payload))
 
-			assert.Never(t, func() bool {
-				return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.GuardianApprovalResolutionTopic)) > 0
-			}, 20*time.Millisecond, time.Millisecond)
+			resolution := requireGuardianApprovalResolution(t, bus)
+			assert.Equal(t, "approval-1", resolution.ApprovalID)
+			assert.Equal(t, "decision-1", resolution.DecisionID)
+			assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
+			assert.Contains(t, resolution.Resolution.Reason, "invalid guardian approval")
+			assert.Zero(t, ui.selectedCalls())
 		})
 	}
 }
@@ -1123,11 +1178,9 @@ func TestTUIGuardianIgnoresInvalidSandboxExpansionPayloads(t *testing.T) {
 	requestMissingID.ID = ""
 
 	cases := map[string]any{
-		"wrong payload type":   "expansion",
-		"empty request":        sdk.SandboxExpansionRequest{},
-		"missing request ID":   requestMissingID,
-		"request ID only":      sdk.SandboxExpansionRequest{ID: "expansion-req-1"},
-		"request ID with tool": sdk.SandboxExpansionRequest{ID: "expansion-req-1", ToolCallID: "tool-1"},
+		"wrong payload type": "expansion",
+		"empty request":      sdk.SandboxExpansionRequest{},
+		"missing request ID": requestMissingID,
 	}
 
 	for name, payload := range cases {
@@ -1141,6 +1194,29 @@ func TestTUIGuardianIgnoresInvalidSandboxExpansionPayloads(t *testing.T) {
 			assert.Never(t, func() bool {
 				return ui.selectedCalls() > 0 || len(bus.publishedPayloads(sdk.SandboxExpansionResolutionTopic)) > 0
 			}, 20*time.Millisecond, time.Millisecond)
+		})
+	}
+}
+
+func TestTUIGuardianDeniesCorrelatableInvalidSandboxExpansionPayloads(t *testing.T) {
+	cases := map[string]sdk.SandboxExpansionRequest{
+		"request ID only":      {ID: "expansion-req-1"},
+		"request ID with tool": {ID: "expansion-req-1", ToolCallID: "tool-1"},
+	}
+
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			ui := newMockUI()
+			bus := newMockBus()
+			New().RegisterWithBus(ui, bus)
+
+			bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, payload))
+
+			resolution := requireSandboxExpansionResolution(t, bus)
+			assert.Equal(t, sdk.SandboxExpansionDenied, resolution.State)
+			assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
+			assert.Contains(t, resolution.Reason, "invalid sandbox expansion")
+			assert.Zero(t, ui.selectedCalls())
 		})
 	}
 }

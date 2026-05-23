@@ -106,6 +106,20 @@ func (g *TUIGuardian) RegisterTUI(api tui.TUIExtAPI) {
 	g.mu.Lock()
 	g.api = api
 	g.mu.Unlock()
+
+	api.OnTerminalInput(func(ev tui.KeyEvent) {
+		if ev.String != "ctrl+s" {
+			return
+		}
+
+		g.mu.RLock()
+		bus := g.bus
+		g.mu.RUnlock()
+
+		if bus != nil {
+			g.openGuardianPanel(bus)
+		}
+	})
 }
 
 // RegisterWithBus updates cached initial state from typed guardian and sandbox
@@ -378,7 +392,18 @@ func (d *guardianPanelDrawer) Handles(msg tea.Msg) bool {
 
 func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {
 	payload, ok := ev.Payload.(sdk.SandboxExpansionRequest)
-	if !ok || !isValidSandboxExpansionRequest(payload) {
+	if !ok {
+		return
+	}
+
+	if !isValidSandboxExpansionRequest(payload) {
+		if payload.ID != "" {
+			publishSandboxExpansionResolution(bus, payload, sdk.SandboxExpansionResolution{
+				State:  sdk.SandboxExpansionDenied,
+				Reason: "denied invalid sandbox expansion request",
+			})
+		}
+
 		return
 	}
 
@@ -421,11 +446,22 @@ func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 
 func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {
 	payload, ok := ev.Payload.(sdk.GuardianApprovalRequest)
-	if !ok || !isValidGuardianApproval(payload.Approval) {
+	if !ok {
 		return
 	}
 
 	approval := payload.Approval
+	if !isValidGuardianApproval(approval) {
+		if approval.ID != "" && approval.DecisionID != "" {
+			publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
+				Action: sdk.GuardianResolutionDeny,
+				Reason: "denied invalid guardian approval request",
+			})
+		}
+
+		return
+	}
+
 	items := []string{
 		approvalAllowOnceOption,
 		approvalAllowSessionOption,

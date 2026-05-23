@@ -17,7 +17,10 @@ const (
 	defaultGuardianProfile = "ask"
 	defaultSandboxState    = "off"
 
-	statusKey = "guardian"
+	statusKey       = "guardian"
+	guardianCommand = "guardian"
+
+	guardianPanelOpenTopic = "guardian.panel.open"
 
 	approvalAllowOnceOption       = "Allow once"
 	approvalAllowSessionOption    = "Allow similar for session"
@@ -48,6 +51,7 @@ type guardianStatus struct {
 type TUIGuardian struct {
 	mu     sync.RWMutex
 	status guardianStatus
+	grants []sdk.GuardianGrant
 }
 
 func init() {
@@ -72,11 +76,18 @@ func (g *TUIGuardian) Name() string { return extensionName }
 // Register wires the initial guardian status pill into the TUI.
 func (g *TUIGuardian) Register(ui sdk.UI) {
 	ui.SetStatus(statusKey, g.statusText())
+	ui.RegisterKeybinding(sdk.Keybinding{
+		Name:        guardianPanelOpenTopic,
+		Keys:        []string{"ctrl+s"},
+		Description: "Open Guardian panel",
+	})
 }
 
 // RegisterWithBus updates cached initial state from typed guardian and sandbox
 // registration/status events.
 func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
+	ui.RegisterCommand(guardianCommand, g.guardianCommandHandler(ui, bus))
+
 	bus.On(sdk.GuardianApprovalRequestTopic, func(ev sdk.Event) error {
 		go g.handleGuardianApproval(ui, bus, ev)
 		return nil
@@ -98,6 +109,19 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 			return nil
 		}
 		g.setProfile(snapshot.CurrentProfile)
+		g.setGrants(snapshot.Grants)
+		ui.SetStatus(statusKey, g.statusText())
+
+		return nil
+	})
+
+	bus.On(sdk.GuardianSnapshotTopic, func(ev sdk.Event) error {
+		snapshot, ok := ev.Payload.(sdk.GuardianSnapshot)
+		if !ok {
+			return nil
+		}
+		g.setProfile(snapshot.CurrentProfile)
+		g.setGrants(snapshot.Grants)
 		ui.SetStatus(statusKey, g.statusText())
 
 		return nil
@@ -132,6 +156,51 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 
 		return nil
 	})
+}
+
+func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string) error {
+	return func(args string) error {
+		fields := strings.Fields(args)
+		if len(fields) == 0 {
+			bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+			bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotRequestTopic, nil))
+			ui.NotifyTyped(g.summaryText(), sdk.NotifyInfo)
+
+			return nil
+		}
+
+		switch fields[0] {
+		case "profile":
+			if len(fields) != 2 {
+				return fmt.Errorf("usage: /guardian profile <name>")
+			}
+
+			profile := fields[1]
+			previous := g.currentProfile()
+			g.setProfile(profile)
+			ui.SetStatus(statusKey, g.statusText())
+			bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+				PreviousProfile: previous,
+				CurrentProfile:  profile,
+			}))
+			ui.NotifyTyped("Guardian profile: "+profile, sdk.NotifyInfo)
+
+			return nil
+		case "grants":
+			bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotRequestTopic, nil))
+			ui.NotifyTyped(g.grantsText(), sdk.NotifyInfo)
+
+			return nil
+		case "clear-grants":
+			bus.Publish(sdk.NewEvent(sdk.GuardianClearGrantsTopic, sdk.GuardianClearGrantsRequest{}))
+			g.setGrants(nil)
+			ui.NotifyTyped("Guardian grants cleared", sdk.NotifyInfo)
+
+			return nil
+		default:
+			return fmt.Errorf("unknown guardian command: %s", fields[0])
+		}
+	}
 }
 
 func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {
@@ -464,11 +533,55 @@ func (g *TUIGuardian) setSandbox(sandbox string) {
 	g.mu.Unlock()
 }
 
+func (g *TUIGuardian) setGrants(grants []sdk.GuardianGrant) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.grants = append([]sdk.GuardianGrant(nil), grants...)
+}
+
+func (g *TUIGuardian) currentProfile() string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	return g.status.profile
+}
+
 func (g *TUIGuardian) statusText() string {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 
 	return "G:" + g.status.profile + " | SB:" + g.status.sandbox
+}
+
+func (g *TUIGuardian) summaryText() string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	return fmt.Sprintf("Guardian %s; sandbox %s; %d session grant(s)", g.status.profile, g.status.sandbox, len(g.grants))
+}
+
+func (g *TUIGuardian) grantsText() string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	if len(g.grants) == 0 {
+		return "Guardian grants: none"
+	}
+
+	parts := make([]string, 0, len(g.grants))
+	for _, grant := range g.grants {
+		label := grant.ID
+		if label == "" {
+			label = string(grant.Scope)
+		}
+		if target := guardianApprovalTarget(grant.Request); target != "" {
+			label += " " + target
+		}
+		parts = append(parts, label)
+	}
+
+	return "Guardian grants: " + strings.Join(parts, "; ")
 }
 
 func sandboxStatusLabel(status sdk.SandboxStatus) string {

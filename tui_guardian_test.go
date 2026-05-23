@@ -18,12 +18,18 @@ type mockUI struct {
 	commands  map[string]func(string) error
 	renderers map[string]sdk.ToolRenderer
 	bindings  []sdk.Keybinding
+	notices   []mockNotice
 
 	selectTitle string
 	selectItems []string
 	selectIndex int
 	selectErr   error
 	selectCalls int
+}
+
+type mockNotice struct {
+	message string
+	level   sdk.NotifyLevel
 }
 
 func newMockUI() *mockUI {
@@ -68,9 +74,16 @@ func (m *mockUI) SetStatus(key, text string) {
 	m.statuses[key] = text
 }
 
-func (m *mockUI) Notify(string) {}
+func (m *mockUI) Notify(message string) {
+	m.NotifyTyped(message, sdk.NotifyInfo)
+}
 
-func (m *mockUI) NotifyTyped(string, sdk.NotifyLevel) {}
+func (m *mockUI) NotifyTyped(message string, level sdk.NotifyLevel) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.notices = append(m.notices, mockNotice{message: message, level: level})
+}
 
 func (m *mockUI) ShowError(string) {}
 
@@ -199,6 +212,27 @@ func (m *mockUI) status(key string) string {
 	return m.statuses[key]
 }
 
+func (m *mockUI) command(name string) func(string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.commands[name]
+}
+
+func (m *mockUI) notifications() []mockNotice {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return append([]mockNotice(nil), m.notices...)
+}
+
+func (m *mockUI) keybindings() []sdk.Keybinding {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return append([]sdk.Keybinding(nil), m.bindings...)
+}
+
 func (m *mockUI) selectedTitle() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -249,6 +283,17 @@ func TestTUIGuardianRegisterSetsInitialStatus(t *testing.T) {
 	assert.Equal(t, "G:ask | SB:off", ui.statuses[statusKey])
 }
 
+func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
+	ui := newMockUI()
+
+	New().Register(ui)
+
+	require.Len(t, ui.keybindings(), 1)
+	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
+	assert.Equal(t, []string{"ctrl+s"}, ui.keybindings()[0].Keys)
+	assert.Equal(t, "Open Guardian panel", ui.keybindings()[0].Description)
+}
+
 func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -265,6 +310,128 @@ func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *tes
 		status: sdk.SandboxStatus{Availability: sdk.SandboxAvailabilityAvailable},
 	}))
 	assert.Equal(t, "G:auto | SB:on", ui.status(statusKey))
+}
+
+func TestTUIGuardianRegisterWithBusRegistersGuardianCommand(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+
+	New().RegisterWithBus(ui, bus)
+
+	require.NotNil(t, ui.command(guardianCommand))
+}
+
+func TestGuardianCommandOpensPanelRequestsSnapshotAndShowsSummary(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "auto",
+		Grants: []sdk.GuardianGrant{
+			{
+				ID:    "grant-1",
+				Scope: sdk.GuardianGrantScopeSession,
+				Request: sdk.GuardianRequest{
+					ID:      "request-1",
+					Command: "go test ./...",
+				},
+			},
+		},
+	}))
+
+	require.NoError(t, ui.command(guardianCommand)(""))
+
+	assert.Len(t, bus.publishedPayloads(guardianPanelOpenTopic), 1)
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian auto; sandbox off; 1 session grant(s)", ui.notifications()[0].message)
+}
+
+func TestGuardianProfileCommandPublishesProfileChange(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterWithBus(ui, bus)
+
+	require.NoError(t, ui.command(guardianCommand)("profile yolo"))
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 1)
+	change, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "ask", change.PreviousProfile)
+	assert.Equal(t, "yolo", change.CurrentProfile)
+	assert.Equal(t, "G:yolo | SB:off", ui.status(statusKey))
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian profile: yolo", ui.notifications()[0].message)
+}
+
+func TestGuardianProfileCommandRequiresName(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	err := ui.command(guardianCommand)("profile")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "usage: /guardian profile <name>")
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+}
+
+func TestGuardianGrantsCommandRequestsSnapshotAndShowsCachedGrants(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Grants: []sdk.GuardianGrant{
+			{
+				ID:    "grant-1",
+				Scope: sdk.GuardianGrantScopeSession,
+				Request: sdk.GuardianRequest{
+					ID:      "request-1",
+					Command: "npm install",
+				},
+			},
+		},
+	}))
+
+	require.NoError(t, ui.command(guardianCommand)("grants"))
+
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian grants: grant-1 npm install", ui.notifications()[0].message)
+}
+
+func TestGuardianClearGrantsCommandPublishesClearRequest(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterWithBus(ui, bus)
+
+	require.NoError(t, ui.command(guardianCommand)("clear-grants"))
+
+	payloads := bus.publishedPayloads(sdk.GuardianClearGrantsTopic)
+	require.Len(t, payloads, 1)
+	clear, ok := payloads[0].(sdk.GuardianClearGrantsRequest)
+	require.True(t, ok)
+	assert.Empty(t, clear.GrantIDs)
+	assert.Empty(t, clear.Scope)
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian grants cleared", ui.notifications()[0].message)
+}
+
+func TestGuardianCommandRejectsUnknownSubcommand(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	err := ui.command(guardianCommand)("wat")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown guardian command: wat")
 }
 
 func TestTUIGuardianRegisterWithBusIgnoresInvalidStatusPayloads(t *testing.T) {

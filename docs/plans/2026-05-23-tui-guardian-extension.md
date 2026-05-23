@@ -68,12 +68,12 @@ Create `tui-guardian`, replacing `tui-sandbox` as the UI surface for safety cont
 - [x] run `go test ./...` - must pass before task 4
 
 ### Task 4: Implement slash commands and keybinding
-- [ ] register `/guardian` command to open the Guardian panel or show summary
-- [ ] register `/guardian profile <name>` command to request profile changes
-- [ ] register `/guardian grants` and `/guardian clear-grants` commands
-- [ ] register Ctrl+S to open Guardian panel instead of cycling sandbox modes
-- [ ] write tests for command registration, command behavior, and keybinding registration
-- [ ] run `go test ./...` - must pass before task 5
+- [x] register `/guardian` command to open the Guardian panel or show summary
+- [x] register `/guardian profile <name>` command to request profile changes
+- [x] register `/guardian grants` and `/guardian clear-grants` commands
+- [x] register Ctrl+S to open Guardian panel instead of cycling sandbox modes
+- [x] write tests for command registration, command behavior, and keybinding registration
+- [x] run `go test ./...` - must pass before task 5
 
 ### Task 5: Implement TUI Guardian panel
 - [ ] implement TUI-specific extension registration if panel APIs are required

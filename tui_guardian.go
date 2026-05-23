@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -110,6 +111,7 @@ func New() *TUIGuardian {
 			profile: defaultGuardianProfile,
 			sandbox: defaultSandboxState,
 		},
+		allowUnsandboxedExpansion: true,
 	}
 }
 
@@ -128,8 +130,13 @@ func (g *TUIGuardian) applyConfig(cfg sdk.Config) error {
 		return fmt.Errorf("sandbox config: %w", err)
 	}
 
+	allowUnsandboxedExpansion := true
+	if sandboxCfg.AllowUnsandboxedFallback != nil {
+		allowUnsandboxedExpansion = *sandboxCfg.AllowUnsandboxedFallback
+	}
+
 	g.mu.Lock()
-	g.allowUnsandboxedExpansion = sandboxCfg.AllowUnsandboxedFallback != nil && *sandboxCfg.AllowUnsandboxedFallback
+	g.allowUnsandboxedExpansion = allowUnsandboxedExpansion
 	g.mu.Unlock()
 
 	return nil
@@ -235,6 +242,10 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 			return nil
 		}
 
+		if !g.isKnownProfile(change.CurrentProfile) {
+			return nil
+		}
+
 		previous := g.currentProfile()
 		g.setProfile(change.CurrentProfile)
 		ui.SetStatus(statusKey, g.statusText())
@@ -326,6 +337,10 @@ func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string
 			}
 
 			profile := fields[1]
+			if !g.isKnownProfile(profile) {
+				return fmt.Errorf("unknown guardian profile: %s", safeDisplay(profile))
+			}
+
 			previous := g.currentProfile()
 			bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
 				PreviousProfile: previous,
@@ -510,6 +525,23 @@ func (g *TUIGuardian) unsandboxedExpansionAllowed() bool {
 	defer g.mu.RUnlock()
 
 	return g.allowUnsandboxedExpansion
+}
+
+func (g *TUIGuardian) isKnownProfile(profile string) bool {
+	profile = safeDisplay(profile)
+	if profile == "" {
+		return false
+	}
+
+	switch profile {
+	case defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile:
+		return true
+	}
+
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	return slices.Contains(g.profiles, profile)
 }
 
 func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {

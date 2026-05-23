@@ -468,19 +468,19 @@ func TestTUIGuardianName(t *testing.T) {
 func TestNewGuardianFromConfigHonorsUnsandboxedFallback(t *testing.T) {
 	guardian, err := newGuardianFromConfig(mockConfig{extensionConfigs: map[string]map[string]any{
 		"sandbox": {
-			"allow_unsandboxed_fallback": true,
+			"allow_unsandboxed_fallback": false,
 		},
 	}})
 
 	require.NoError(t, err)
-	assert.True(t, guardian.unsandboxedExpansionAllowed())
+	assert.False(t, guardian.unsandboxedExpansionAllowed())
 }
 
-func TestNewGuardianFromConfigDisablesUnsandboxedFallbackByDefault(t *testing.T) {
+func TestNewGuardianFromConfigEnablesUnsandboxedFallbackByDefault(t *testing.T) {
 	guardian, err := newGuardianFromConfig(mockConfig{})
 
 	require.NoError(t, err)
-	assert.False(t, guardian.unsandboxedExpansionAllowed())
+	assert.True(t, guardian.unsandboxedExpansionAllowed())
 }
 
 func TestTUIGuardianRegisterSetsInitialStatus(t *testing.T) {
@@ -678,6 +678,21 @@ func TestGuardianProfileCommandPublishesProfileChange(t *testing.T) {
 	assert.Equal(t, "Guardian profile changed: ask -> yolo", ui.notifications()[0].message)
 }
 
+func TestGuardianProfileCommandRejectsUnknownProfile(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	err := ui.command()("profile missing")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown guardian profile: missing")
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+}
+
 func TestGuardianProfileChangeEventUpdatesStatusAndNotifies(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -694,6 +709,43 @@ func TestGuardianProfileChangeEventUpdatesStatusAndNotifies(t *testing.T) {
 	require.NotEmpty(t, ui.notifications())
 	assert.Equal(t, "Guardian profile changed: ask -> auto", ui.notifications()[0].message)
 	assert.Equal(t, sdk.NotifyInfo, ui.notifications()[0].level)
+}
+
+func TestGuardianProfileChangeEventIgnoresUnknownProfile(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+		PreviousProfile: "ask",
+		CurrentProfile:  "missing",
+	}))
+
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+	assert.Empty(t, ui.notifications())
+}
+
+func TestGuardianProfileCommandAcceptsSnapshotProfile(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Profiles: map[string]sdk.GuardianProfile{
+			"team": {Name: "team"},
+		},
+	}))
+
+	require.NoError(t, ui.command()("profile team"))
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 1)
+	change, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "team", change.CurrentProfile)
 }
 
 func TestSandboxStatusEventUpdatesCompactStatus(t *testing.T) {
@@ -1284,7 +1336,7 @@ func TestTUIGuardianPublishesRunUnsandboxedSandboxExpansionResolution(t *testing
 
 func TestTUIGuardianPublishesDenySandboxExpansionResolution(t *testing.T) {
 	ui := newMockUI()
-	ui.selectIndex = 3
+	ui.selectIndex = 4
 	bus := newMockBus()
 	New().RegisterWithBus(ui, bus)
 
@@ -1479,6 +1531,7 @@ func assertSandboxExpansionDialog(t *testing.T, ui *mockUI) {
 		expansionAllowOnceOption,
 		expansionAllowSessionOption,
 		expansionAllowProfileOption,
+		expansionRunUnsandboxedOption,
 		expansionDenyOption,
 	}, ui.selectedItems())
 
@@ -1487,6 +1540,5 @@ func assertSandboxExpansionDialog(t *testing.T, ui *mockUI) {
 	assert.Contains(t, title, "Expansion kind: filesystem, network")
 	assert.Contains(t, title, "Target: read_write:/Users/andrey/go/pkg/mod; connect:proxy.example.com:443")
 	assert.Contains(t, title, "Reason: needs module cache and proxy access")
-	assert.Contains(t, title, "Available scopes: once, session, profile")
-	assert.NotContains(t, title, "unsandboxed once")
+	assert.Contains(t, title, "Available scopes: once, session, profile, unsandboxed once")
 }

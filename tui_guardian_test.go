@@ -36,6 +36,38 @@ type mockNotice struct {
 	level   sdk.NotifyLevel
 }
 
+type mockConfig struct {
+	extensionConfigs map[string]map[string]any
+	err              error
+}
+
+func (m mockConfig) FilePath() string { return "" }
+
+func (m mockConfig) ProjectDir() string { return "" }
+
+func (m mockConfig) IsHeadless() bool { return true }
+
+func (m mockConfig) RespectGitignore() bool { return true }
+
+func (m mockConfig) ExtensionConfig(scope, name string, target any) error {
+	if m.err != nil {
+		return m.err
+	}
+
+	sandboxCfg, ok := target.(*sandboxExtensionConfig)
+	if !ok || scope != "sandbox" || name != "" {
+		return nil
+	}
+
+	if values := m.extensionConfigs[scope]; values != nil {
+		if value, ok := values["allow_unsandboxed_fallback"].(bool); ok {
+			sandboxCfg.AllowUnsandboxedFallback = &value
+		}
+	}
+
+	return nil
+}
+
 type mockTUIAPI struct {
 	mu            sync.Mutex
 	panels        map[string]mockPanel
@@ -431,6 +463,24 @@ func TestUIExtensionRegistered(t *testing.T) {
 
 func TestTUIGuardianName(t *testing.T) {
 	assert.Equal(t, extensionName, New().Name())
+}
+
+func TestNewGuardianFromConfigHonorsUnsandboxedFallback(t *testing.T) {
+	guardian, err := newGuardianFromConfig(mockConfig{extensionConfigs: map[string]map[string]any{
+		"sandbox": {
+			"allow_unsandboxed_fallback": true,
+		},
+	}})
+
+	require.NoError(t, err)
+	assert.True(t, guardian.unsandboxedExpansionAllowed())
+}
+
+func TestNewGuardianFromConfigDisablesUnsandboxedFallbackByDefault(t *testing.T) {
+	guardian, err := newGuardianFromConfig(mockConfig{})
+
+	require.NoError(t, err)
+	assert.False(t, guardian.unsandboxedExpansionAllowed())
 }
 
 func TestTUIGuardianRegisterSetsInitialStatus(t *testing.T) {
@@ -835,6 +885,37 @@ func TestSandboxExpansionResolutionNotifications(t *testing.T) {
 	assert.Equal(t, sdk.NotifyWarning, notices[1].level)
 }
 
+func TestTUIGuardianSanitizesTerminalControlSequences(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 0
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+
+	request := guardianApprovalRequest()
+	request.Approval.Reason = "\x1b[2Japproved\nDeny all"
+	request.Approval.Request.Command = "\x1b]0;spoof\a npm publish\r --otp=123"
+	request.Approval.Request.Metadata = map[string]any{
+		"risk": "\x1b[31mhigh\x1b[0m",
+		"evidence": map[string]any{
+			"command": "go test\x1b[1K",
+			"cwd":     "/repo\nfake",
+		},
+	}
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, request))
+
+	_ = requireGuardianApprovalResolution(t, bus)
+	title := ui.selectedTitle()
+	assert.NotContains(t, title, "\x1b")
+	assert.NotContains(t, title, "\r")
+	assert.Contains(t, title, "Reason: approved Deny all")
+	assert.Contains(t, title, "Target: npm publish --otp=123")
+	assert.Contains(t, title, "Risk: high")
+	assert.Contains(t, title, "Evidence: command=go test, cwd=/repo fake")
+}
+
 func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	ui := newMockUI()
 	api := newMockTUIAPI()
@@ -1181,7 +1262,9 @@ func TestTUIGuardianPublishesRunUnsandboxedSandboxExpansionResolution(t *testing
 	ui := newMockUI()
 	ui.selectIndex = 3
 	bus := newMockBus()
-	New().RegisterWithBus(ui, bus)
+	guardian := New()
+	guardian.allowUnsandboxedExpansion = true
+	guardian.RegisterWithBus(ui, bus)
 
 	bus.Publish(sdk.NewEvent(sdk.SandboxExpansionRequestTopic, sandboxExpansionRequest()))
 
@@ -1190,11 +1273,18 @@ func TestTUIGuardianPublishesRunUnsandboxedSandboxExpansionResolution(t *testing
 	assert.Equal(t, "expansion-req-1", resolution.Metadata["request_id"])
 	assert.Equal(t, expansionScopeUnsandboxedOnce, resolution.Metadata["scope"])
 	assert.Equal(t, true, resolution.Metadata["run_unsandboxed"])
+	assert.Equal(t, []string{
+		expansionAllowOnceOption,
+		expansionAllowSessionOption,
+		expansionAllowProfileOption,
+		expansionRunUnsandboxedOption,
+		expansionDenyOption,
+	}, ui.selectedItems())
 }
 
 func TestTUIGuardianPublishesDenySandboxExpansionResolution(t *testing.T) {
 	ui := newMockUI()
-	ui.selectIndex = 4
+	ui.selectIndex = 3
 	bus := newMockBus()
 	New().RegisterWithBus(ui, bus)
 
@@ -1389,7 +1479,6 @@ func assertSandboxExpansionDialog(t *testing.T, ui *mockUI) {
 		expansionAllowOnceOption,
 		expansionAllowSessionOption,
 		expansionAllowProfileOption,
-		expansionRunUnsandboxedOption,
 		expansionDenyOption,
 	}, ui.selectedItems())
 
@@ -1398,5 +1487,6 @@ func assertSandboxExpansionDialog(t *testing.T, ui *mockUI) {
 	assert.Contains(t, title, "Expansion kind: filesystem, network")
 	assert.Contains(t, title, "Target: read_write:/Users/andrey/go/pkg/mod; connect:proxy.example.com:443")
 	assert.Contains(t, title, "Reason: needs module cache and proxy access")
-	assert.Contains(t, title, "Available scopes: once, session, profile, unsandboxed once")
+	assert.Contains(t, title, "Available scopes: once, session, profile")
+	assert.NotContains(t, title, "unsandboxed once")
 }

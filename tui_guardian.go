@@ -163,16 +163,24 @@ func (g *TUIGuardian) RegisterTUI(api tui.TUIExtAPI) {
 	g.mu.Unlock()
 
 	api.OnTerminalInput(func(ev tui.KeyEvent) {
-		if ev.String != "ctrl+s" {
+		if isShiftTabEvent(ev) {
+			if api.PanelVisible(guardianPanelID) {
+				return
+			}
+
+			g.cycleProfile()
+
 			return
 		}
 
-		g.mu.RLock()
-		bus := g.bus
-		g.mu.RUnlock()
+		if ev.String == "ctrl+s" {
+			g.mu.RLock()
+			bus := g.bus
+			g.mu.RUnlock()
 
-		if bus != nil {
-			g.openGuardianPanel(bus)
+			if bus != nil {
+				g.openGuardianPanel(bus)
+			}
 		}
 	})
 }
@@ -1385,6 +1393,49 @@ func (g *TUIGuardian) selectProfile(profile string) {
 	g.refreshPanel()
 }
 
+func (g *TUIGuardian) cycleProfile() (string, string, bool) {
+	g.mu.RLock()
+	current := g.status.profile
+	profiles := append([]string(nil), g.profiles...)
+	bus := g.bus
+	g.mu.RUnlock()
+
+	if len(profiles) == 0 {
+		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
+	}
+
+	current = safeDisplay(current)
+	if current != "" && !slices.Contains(profiles, current) {
+		profiles = append(profiles, current)
+	}
+
+	if len(profiles) == 0 {
+		return "", "", false
+	}
+
+	currentIndex := slices.Index(profiles, current)
+	if currentIndex < 0 {
+		currentIndex = -1
+	}
+
+	next := profiles[(currentIndex+1)%len(profiles)]
+	if next == "" || next == current {
+		return current, next, false
+	}
+
+	if bus != nil {
+		bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+			PreviousProfile: current,
+			CurrentProfile:  next,
+		}))
+	} else {
+		g.setProfile(next)
+		g.refreshPanel()
+	}
+
+	return current, next, true
+}
+
 func (g *TUIGuardian) hidePanel() {
 	g.mu.RLock()
 	api := g.api
@@ -1394,6 +1445,10 @@ func (g *TUIGuardian) hidePanel() {
 		api.HidePanel(guardianPanelID)
 		api.RequestRedraw()
 	}
+}
+
+func isShiftTabEvent(ev tui.KeyEvent) bool {
+	return ev.String == "shift+tab" || (ev.Code == '\t' && tea.KeyMod(ev.Mod).Contains(tea.ModShift))
 }
 
 func grantLabel(grant sdk.GuardianGrant) string {

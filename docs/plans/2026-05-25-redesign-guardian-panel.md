@@ -90,15 +90,15 @@ Key changes:
 - [x] Run tests — must pass before next task
 
 ### Task 4: Add Shift+Tab global profile cycling
-- [ ] Detect `shift+tab` key in `RegisterTUI` `OnTerminalInput` handler
-- [ ] Implement `cycleProfile()` on `TUIGuardian` that advances to next known profile
-- [ ] Publish `GuardianProfileChangeTopic` with previous and next profile
-- [ ] Show notification confirming profile change
-- [ ] Ensure `Shift+Tab` works only when panel is NOT open (or handle overlap gracefully)
-- [ ] Write tests for `cycleProfile()` with known profiles, wrapping, and custom profiles
-- [ ] Write tests for `OnTerminalInput` with `shift+tab` key event
-- [ ] Write tests confirming notification is shown on profile cycle
-- [ ] Run tests — must pass before next task
+- [x] Detect `shift+tab` key in `RegisterTUI` `OnTerminalInput` handler
+- [x] Implement `cycleProfile()` on `TUIGuardian` that advances to next known profile
+- [x] Publish `GuardianProfileChangeTopic` with previous and next profile
+- [x] Show notification confirming profile change
+- [x] Ensure `Shift+Tab` works only when panel is NOT open (or handle overlap gracefully)
+- [x] Write tests for `cycleProfile()` with known profiles, wrapping, and custom profiles
+- [x] Write tests for `OnTerminalInput` with `shift+tab` key event
+- [x] Write tests confirming notification is shown on profile cycle
+- [x] Run tests — must pass before next task
 
 ### Task 5: Update panel rendering with cursor and hints
 - [ ] Update `guardianPanelDrawer.Draw` to render cursor indicator (`>`) on current item

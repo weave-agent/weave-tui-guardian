@@ -573,6 +573,64 @@ func TestTUIGuardianRegisterTUIOpensPanelOnCtrlS(t *testing.T) {
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 }
 
+func TestTUIGuardianRegisterTUICyclesProfileOnShiftTab(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+
+	api.sendKey(tui.KeyEvent{String: "shift+tab"})
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 1)
+	change, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "ask", change.PreviousProfile)
+	assert.Equal(t, "auto", change.CurrentProfile)
+	assert.Equal(t, "G:auto | SB:off", ui.status())
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian profile changed: ask -> auto", ui.notifications()[0].message)
+}
+
+func TestTUIGuardianRegisterTUIIgnoresShiftTabWhenPanelOpen(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+
+	api.sendKey(tui.KeyEvent{String: "shift+tab"})
+
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+	assert.True(t, api.PanelVisible(guardianPanelID))
+	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: ask")
+}
+
+func TestTUIGuardianRegisterTUIDetectsShiftTabModifier(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+
+	api.sendKey(tui.KeyEvent{Code: '\t', Mod: int(tea.ModShift), String: "tab"})
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 1)
+	change, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "auto", change.CurrentProfile)
+}
+
 func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -776,6 +834,88 @@ func TestGuardianProfileCommandAcceptsSnapshotProfile(t *testing.T) {
 	change, ok := payloads[0].(sdk.GuardianProfileChange)
 	require.True(t, ok)
 	assert.Equal(t, "team", change.CurrentProfile)
+}
+
+func TestCycleProfileAdvancesAndWrapsKnownProfiles(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+
+	previous, next, ok := guardian.cycleProfile()
+	require.True(t, ok)
+	assert.Equal(t, "ask", previous)
+	assert.Equal(t, "auto", next)
+	assert.Equal(t, "G:auto | SB:off", ui.status())
+
+	previous, next, ok = guardian.cycleProfile()
+	require.True(t, ok)
+	assert.Equal(t, "auto", previous)
+	assert.Equal(t, "yolo", next)
+	assert.Equal(t, "G:yolo | SB:off", ui.status())
+
+	previous, next, ok = guardian.cycleProfile()
+	require.True(t, ok)
+	assert.Equal(t, "yolo", previous)
+	assert.Equal(t, "ask", next)
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 3)
+	change, ok := payloads[2].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "yolo", change.PreviousProfile)
+	assert.Equal(t, "ask", change.CurrentProfile)
+}
+
+func TestCycleProfileIncludesCustomProfilesInOrder(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "yolo",
+		Profiles: map[string]sdk.GuardianProfile{
+			"zeta": {Name: "zeta"},
+			"team": {Name: "team"},
+		},
+	}))
+
+	previous, next, ok := guardian.cycleProfile()
+	require.True(t, ok)
+	assert.Equal(t, "yolo", previous)
+	assert.Equal(t, "team", next)
+	assert.Equal(t, "G:team | SB:off", ui.status())
+
+	previous, next, ok = guardian.cycleProfile()
+	require.True(t, ok)
+	assert.Equal(t, "team", previous)
+	assert.Equal(t, "zeta", next)
+	assert.Equal(t, "G:zeta | SB:off", ui.status())
+
+	previous, next, ok = guardian.cycleProfile()
+	require.True(t, ok)
+	assert.Equal(t, "zeta", previous)
+	assert.Equal(t, "ask", next)
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+}
+
+func TestCycleProfileAddsCurrentCustomProfileBeforeWrapping(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	guardian.setProfile("local")
+
+	previous, next, ok := guardian.cycleProfile()
+	require.True(t, ok)
+	assert.Equal(t, "local", previous)
+	assert.Equal(t, "ask", next)
+	assert.Equal(t, "G:ask | SB:off", ui.status())
 }
 
 func TestSandboxStatusEventUpdatesCompactStatus(t *testing.T) {

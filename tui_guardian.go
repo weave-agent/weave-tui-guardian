@@ -1509,6 +1509,10 @@ func (g *TUIGuardian) cycleProfile() {
 	bus := g.bus
 	g.mu.RUnlock()
 
+	if bus == nil {
+		return
+	}
+
 	current = safeDisplay(current)
 
 	currentIndex := slices.Index(profiles, current)
@@ -1523,12 +1527,10 @@ func (g *TUIGuardian) cycleProfile() {
 
 	g.setProfile(next)
 
-	if bus != nil {
-		bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
-			PreviousProfile: current,
-			CurrentProfile:  next,
-		}))
-	}
+	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+		PreviousProfile: current,
+		CurrentProfile:  next,
+	}))
 
 	g.refreshPanel()
 }

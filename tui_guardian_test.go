@@ -604,6 +604,20 @@ func TestTUIGuardianRegisterTUICyclesProfileOnShiftTab(t *testing.T) {
 	assert.Equal(t, "Guardian profile changed: ask -> auto", ui.notifications()[0].message)
 }
 
+func TestTUIGuardianRegisterTUIIgnoresShiftTabBeforeBusRegistration(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterTUI(api)
+
+	api.sendKey(tui.KeyEvent{String: "shift+tab"})
+
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+	assert.Equal(t, "ask", guardian.currentProfile())
+}
+
 func TestTUIGuardianRegisterTUIIgnoresShiftTabWhenPanelOpen(t *testing.T) {
 	ui := newMockUI()
 	api := newMockTUIAPI()
@@ -954,6 +968,13 @@ func TestCycleProfileAddsCurrentCustomProfileBeforeWrapping(t *testing.T) {
 
 	guardian.cycleProfile()
 	assert.Equal(t, "G:ask | SB:off", ui.status())
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 1)
+	change, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "local", change.PreviousProfile)
+	assert.Equal(t, "ask", change.CurrentProfile)
 }
 
 func TestSandboxStatusEventUpdatesCompactStatus(t *testing.T) {
@@ -1385,7 +1406,11 @@ func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
 	guardian := New()
 	guardian.RegisterTUI(api)
 	guardian.showPanel()
-	drawer := &guardianPanelDrawer{guardian: guardian}
+
+	panel, ok := api.panel()
+	require.True(t, ok)
+	drawer, ok := panel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
 	drawer.buildItems()
 
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
@@ -1402,6 +1427,12 @@ func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
 	assert.False(t, api.PanelVisible(guardianPanelID))
 
 	guardian.showPanel()
+
+	panel, ok = api.panel()
+	require.True(t, ok)
+	drawer, ok = panel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+	drawer.buildItems()
 
 	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Nil(t, cmd)

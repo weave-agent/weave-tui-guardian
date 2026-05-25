@@ -45,7 +45,7 @@ The Guardian panel opens as a blocking modal overlay and shows a flat, cursor-na
 Panel keys:
 
 - `Up` / `Down`: move the cursor through profiles, session grants, and recent decisions
-- `Enter`: select the highlighted profile and close the panel
+- `Enter`: when a profile row is highlighted, publish a Guardian profile change and close the panel; grants and decisions are informational rows
 - `r`: request a fresh Guardian snapshot
 - `c`: clear session grants
 - `q` / `Esc`: close the panel

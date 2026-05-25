@@ -872,6 +872,32 @@ func TestCycleProfileAdvancesAndWrapsKnownProfiles(t *testing.T) {
 	assert.Equal(t, "ask", change.CurrentProfile)
 }
 
+func TestCycleProfileUsesUpdatedLocalStateForRapidCycles(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+
+	guardian.cycleProfile()
+	guardian.cycleProfile()
+
+	assert.Equal(t, "G:yolo | SB:off", ui.status())
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 2)
+
+	first, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "ask", first.PreviousProfile)
+	assert.Equal(t, "auto", first.CurrentProfile)
+
+	second, ok := payloads[1].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "auto", second.PreviousProfile)
+	assert.Equal(t, "yolo", second.CurrentProfile)
+}
+
 func TestCycleProfileIncludesCustomProfilesInOrder(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -894,6 +920,28 @@ func TestCycleProfileIncludesCustomProfilesInOrder(t *testing.T) {
 
 	guardian.cycleProfile()
 	assert.Equal(t, "G:ask | SB:off", ui.status())
+}
+
+func TestCycleProfileKeepsDefaultsWhenOnlyCustomProfileKnown(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+		PreviousProfile: "ask",
+		CurrentProfile:  "team",
+	}))
+
+	guardian.cycleProfile()
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 2)
+	change, ok := payloads[1].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "team", change.PreviousProfile)
+	assert.Equal(t, "ask", change.CurrentProfile)
 }
 
 func TestCycleProfileAddsCurrentCustomProfileBeforeWrapping(t *testing.T) {
@@ -1083,6 +1131,22 @@ func TestGuardianPanelDrawerBuildItemsFlattensGuardianState(t *testing.T) {
 	assert.Equal(t, "team", items[3].profile)
 	assert.Empty(t, items[4].profile)
 	assert.Empty(t, items[5].profile)
+}
+
+func TestGuardianPanelDrawerBuildItemsKeepsDefaultProfilesWithCustomOnlyState(t *testing.T) {
+	guardian := New()
+	guardian.addProfile("team")
+	drawer := &guardianPanelDrawer{guardian: guardian}
+
+	items := drawer.buildItems()
+
+	require.Len(t, items, 4)
+	assert.Equal(t, []string{"ask", "auto", "yolo", "team"}, []string{
+		items[0].label,
+		items[1].label,
+		items[2].label,
+		items[3].label,
+	})
 }
 
 func TestGuardianPanelDrawerBuildItemsUsesDefaultProfilesWhenEmpty(t *testing.T) {

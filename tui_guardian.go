@@ -256,7 +256,11 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 			return nil
 		}
 
-		previous := g.currentProfile()
+		previous := safeDisplay(change.PreviousProfile)
+		if previous == "" {
+			previous = g.currentProfile()
+		}
+
 		g.addProfile(change.CurrentProfile)
 		g.setProfile(change.CurrentProfile)
 		ui.SetStatus(statusKey, g.statusText())
@@ -469,14 +473,10 @@ func (d *guardianPanelDrawer) buildItems() []panelItem {
 	}
 
 	d.guardian.mu.RLock()
-	profiles := append([]string(nil), d.guardian.profiles...)
+	profiles := d.guardian.knownProfilesLocked()
 	grants := append([]sdk.GuardianGrant(nil), d.guardian.grants...)
 	decisions := append([]sdk.GuardianDecision(nil), d.guardian.decisions...)
 	d.guardian.mu.RUnlock()
-
-	if len(profiles) == 0 {
-		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
-	}
 
 	items := make([]panelItem, 0, len(profiles)+len(grants)+len(decisions))
 	for _, profile := range profiles {
@@ -1349,6 +1349,34 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 	g.profiles = names
 }
 
+func (g *TUIGuardian) knownProfilesLocked() []string {
+	seen := make(map[string]bool, len(g.profiles)+3)
+	profiles := make([]string, 0, len(g.profiles)+3)
+
+	for _, profile := range []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile} {
+		profiles = append(profiles, profile)
+		seen[profile] = true
+	}
+
+	custom := make([]string, 0, len(g.profiles)+1)
+	for _, profile := range g.profiles {
+		profile = safeDisplay(profile)
+		if profile != "" && !seen[profile] {
+			custom = append(custom, profile)
+			seen[profile] = true
+		}
+	}
+
+	current := safeDisplay(g.status.profile)
+	if current != "" && !seen[current] {
+		custom = append(custom, current)
+	}
+
+	sort.Strings(custom)
+
+	return append(profiles, custom...)
+}
+
 func (g *TUIGuardian) addDecision(decision sdk.GuardianDecision) {
 	if decision.ID == "" {
 		return
@@ -1455,13 +1483,13 @@ func (g *TUIGuardian) selectProfile(profile string) {
 		return
 	}
 
+	g.setProfile(next)
+
 	if bus != nil {
 		bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
 			PreviousProfile: current,
 			CurrentProfile:  next,
 		}))
-	} else {
-		g.setProfile(next)
 	}
 
 	g.refreshPanel()
@@ -1470,22 +1498,11 @@ func (g *TUIGuardian) selectProfile(profile string) {
 func (g *TUIGuardian) cycleProfile() {
 	g.mu.RLock()
 	current := g.status.profile
-	profiles := append([]string(nil), g.profiles...)
+	profiles := g.knownProfilesLocked()
 	bus := g.bus
 	g.mu.RUnlock()
 
-	if len(profiles) == 0 {
-		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
-	}
-
 	current = safeDisplay(current)
-	if current != "" && !slices.Contains(profiles, current) {
-		profiles = append(profiles, current)
-	}
-
-	if len(profiles) == 0 {
-		return
-	}
 
 	currentIndex := slices.Index(profiles, current)
 	if currentIndex < 0 {
@@ -1497,14 +1514,16 @@ func (g *TUIGuardian) cycleProfile() {
 		return
 	}
 
-	if bus == nil {
-		return
+	g.setProfile(next)
+
+	if bus != nil {
+		bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+			PreviousProfile: current,
+			CurrentProfile:  next,
+		}))
 	}
 
-	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
-		PreviousProfile: current,
-		CurrentProfile:  next,
-	}))
+	g.refreshPanel()
 }
 
 func (g *TUIGuardian) hidePanel() {

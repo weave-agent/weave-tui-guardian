@@ -1099,6 +1099,7 @@ func TestGuardianPanelDrawerBuildItemsUsesDefaultProfilesWhenEmpty(t *testing.T)
 
 	require.Len(t, items, 3)
 	assert.Equal(t, []string{"ask", "auto", "yolo"}, []string{items[0].label, items[1].label, items[2].label})
+
 	for _, item := range items {
 		assert.Equal(t, itemProfile, item.kind)
 	}
@@ -1115,9 +1116,11 @@ func TestGuardianPanelDrawerVisibleItemsReturnsSelectableDisplayIndexes(t *testi
 	visible := drawer.visibleItems()
 
 	require.Len(t, visible, 5)
+
 	for i, item := range visible {
 		assert.Equal(t, i, item.displayIndex)
 	}
+
 	assert.Equal(t, itemProfile, visible[0].item.kind)
 	assert.Equal(t, itemGrant, visible[4].item.kind)
 }
@@ -1354,6 +1357,7 @@ func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
 	assert.False(t, api.PanelVisible(guardianPanelID))
 
 	guardian.showPanel()
+
 	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Nil(t, cmd)
 	assert.Equal(t, 0, drawer.panelCursor)
@@ -1487,10 +1491,12 @@ func TestGuardianPanelDrawerDrawsCursorHeadersAndFooter(t *testing.T) {
 
 func TestGuardianPanelDrawerDrawUpdatesScrollOffsetForCursor(t *testing.T) {
 	guardian := New()
+
 	profiles := make(map[string]sdk.GuardianProfile)
 	for _, profile := range []string{"p00", "p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09"} {
 		profiles[profile] = sdk.GuardianProfile{Name: profile}
 	}
+
 	guardian.setProfiles(profiles)
 	drawer := &guardianPanelDrawer{guardian: guardian}
 	drawer.buildItems()
@@ -1500,6 +1506,7 @@ func TestGuardianPanelDrawerDrawUpdatesScrollOffsetForCursor(t *testing.T) {
 	drawer.Draw(screen, uv.Rect(0, 0, 40, 8))
 
 	assert.Equal(t, 10, drawer.scrollOffset)
+
 	rendered := screen.Render()
 	assert.Contains(t, rendered, "> p05")
 	assert.NotContains(t, rendered, "Guardian")

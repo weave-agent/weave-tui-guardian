@@ -509,12 +509,15 @@ func (d *guardianPanelDrawer) clampCursor() {
 	if d.panelCursor < 0 {
 		d.panelCursor = 0
 	}
+
 	if d.panelCursor >= len(d.items) {
 		d.panelCursor = len(d.items) - 1
 	}
+
 	if d.scrollOffset < 0 {
 		d.scrollOffset = 0
 	}
+
 	if d.scrollOffset >= len(d.items) {
 		d.scrollOffset = len(d.items) - 1
 	}
@@ -524,6 +527,7 @@ func (d *guardianPanelDrawer) moveCursor(delta int) {
 	if len(d.items) == 0 {
 		d.buildItems()
 	}
+
 	if len(d.items) == 0 {
 		d.panelCursor = 0
 
@@ -540,6 +544,7 @@ func (d *guardianPanelDrawer) selectedItem() (panelItem, bool) {
 	if len(d.items) == 0 {
 		d.buildItems()
 	}
+
 	if len(d.items) == 0 || d.panelCursor < 0 || d.panelCursor >= len(d.items) {
 		return panelItem{}, false
 	}
@@ -591,6 +596,7 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 
 		rows = append(rows, panelRenderRow{text: section.title, itemIndex: -1})
 		added := false
+
 		for itemIndex, item := range d.items {
 			if item.kind != section.kind {
 				continue
@@ -599,6 +605,7 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 			rows = append(rows, panelRenderRow{text: d.itemLine(itemIndex, item), itemIndex: itemIndex})
 			added = true
 		}
+
 		if !added {
 			rows = append(rows, panelRenderRow{text: "  none", itemIndex: -1})
 		}
@@ -629,6 +636,7 @@ func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height i
 	}
 
 	cursorRow := 0
+
 	for i, row := range rows {
 		if row.itemIndex == d.panelCursor {
 			cursorRow = i
@@ -644,9 +652,11 @@ func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height i
 
 	offset := cursorRow - height/2
 	maxOffset := len(rows) - height
+
 	if offset < 0 {
 		offset = 0
 	}
+
 	if offset > maxOffset {
 		offset = maxOffset
 	}
@@ -660,13 +670,12 @@ func (d *guardianPanelDrawer) Draw(scr uv.Screen, area uv.Rectangle) {
 	}
 
 	rows := d.renderRows()
-	bodyHeight := area.Dy() - 1
-	if bodyHeight < 0 {
-		bodyHeight = 0
-	}
+
+	bodyHeight := max(area.Dy()-1, 0)
+
 	d.updateScrollOffset(rows, bodyHeight)
 
-	for i := 0; i < bodyHeight; i++ {
+	for i := range bodyHeight {
 		rowIndex := d.scrollOffset + i
 		if rowIndex >= len(rows) {
 			break

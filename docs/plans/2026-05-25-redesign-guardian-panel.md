@@ -111,15 +111,15 @@ Key changes:
 - [x] Run tests — must pass before next task
 
 ### Task 6: Verify acceptance criteria and final checks
-- [ ] Verify all requirements from Overview are implemented
-- [ ] Verify `Ctrl+S` still opens panel
-- [ ] Verify `/guardian` command still opens panel
-- [ ] Verify `Shift+Tab` cycles profiles when panel is closed
-- [ ] Verify `q`/`Esc` closes panel
-- [ ] Verify `Enter` selects profile and closes panel
-- [ ] Run full test suite (`go test ./...`)
-- [ ] Run linter (`golangci-lint run`) — all issues must be fixed
-- [ ] Verify test coverage meets project standard
+- [x] Verify all requirements from Overview are implemented
+- [x] Verify `Ctrl+S` still opens panel
+- [x] Verify `/guardian` command still opens panel
+- [x] Verify `Shift+Tab` cycles profiles when panel is closed
+- [x] Verify `q`/`Esc` closes panel
+- [x] Verify `Enter` selects profile and closes panel
+- [x] Run full test suite (`go test ./...`)
+- [x] Run linter (`golangci-lint run`) — all issues must be fixed
+- [x] Verify test coverage meets project standard
 
 ### Task 7: Update documentation
 - [ ] Update `README.md` with new panel behavior, keybindings, and Shift+Tab cycling

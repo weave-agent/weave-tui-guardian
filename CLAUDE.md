@@ -6,7 +6,9 @@
 - Sandbox expansions must use typed `sandbox.expansion.request` / `sandbox.expansion.resolution` payloads and carry request IDs in `metadata.request_id`.
 - `Ctrl+S` opens the Guardian modal overlay panel and must not revive `sandbox.cycle` or `sandbox.mode.change`.
 - `Shift+Tab` is handled globally in `RegisterTUI` to cycle Guardian profiles only while the Guardian panel is closed.
+- Detect `Shift+Tab` through `isShiftTabEvent()`; terminals may report it as `String == "shift+tab"` or as tab with `tea.ModShift`.
 - The Guardian panel drawer owns cursor navigation and handles `up`, `down`, `enter`, `q`, `esc`, `r`, and `c` keypresses.
+- Any user-controlled Guardian, grant, decision, sandbox, metadata, command, or profile text rendered in the TUI must pass through `safeDisplay()` or helpers that call it.
 - `TUIGuardian` stores `panelCursor`; new panel drawers rehydrate it so refreshes preserve the selected row.
 - `knownProfilesLocked()` is the canonical source for profile ordering: built-ins stay `ask`, `auto`, `yolo`, and custom/current profiles are sanitized, de-duplicated, and sorted after the defaults.
 - Run `go test ./...` after changes.

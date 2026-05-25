@@ -659,6 +659,23 @@ func TestTUIGuardianRegisterTUIDetectsShiftTabModifier(t *testing.T) {
 	assert.Equal(t, "auto", change.CurrentProfile)
 }
 
+func TestTUIGuardianRegisterTUIDoesNotTreatPlainTabAsShiftTab(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+
+	api.sendKey(tui.KeyEvent{Code: '\t', String: "tab"})
+
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+	assert.Equal(t, "ask", guardian.currentProfile())
+}
+
 func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -1367,6 +1384,31 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	assert.False(t, api.PanelVisible(guardianPanelID))
 }
 
+func TestGuardianPanelEnterOnCurrentProfileDoesNotPublishChange(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+
+	panel, ok := api.panel()
+	require.True(t, ok)
+	drawer, ok := panel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+
+	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Nil(t, cmd)
+
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+	assert.Empty(t, ui.notifications())
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+	assert.False(t, api.PanelVisible(guardianPanelID))
+}
+
 func TestGuardianPanelEnterIgnoresNonProfileItems(t *testing.T) {
 	ui := newMockUI()
 	api := newMockTUIAPI()
@@ -1466,7 +1508,12 @@ func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
 	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 2)
-	assert.Len(t, bus.publishedPayloads(sdk.GuardianClearGrantsTopic), 1)
+	clearPayloads := bus.publishedPayloads(sdk.GuardianClearGrantsTopic)
+	require.Len(t, clearPayloads, 1)
+	clearRequest, ok := clearPayloads[0].(sdk.GuardianClearGrantsRequest)
+	require.True(t, ok)
+	assert.Empty(t, clearRequest.GrantIDs)
+	assert.Empty(t, clearRequest.Scope)
 	assert.True(t, api.PanelVisible(guardianPanelID))
 
 	refreshedPanel, ok := api.panel()

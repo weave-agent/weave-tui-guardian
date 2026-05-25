@@ -395,6 +395,7 @@ func (g *TUIGuardian) openGuardianPanel(bus sdk.Bus) {
 func (g *TUIGuardian) showPanel() {
 	g.mu.RLock()
 	api := g.api
+	cursor := g.panelCursor
 	g.mu.RUnlock()
 
 	if api == nil {
@@ -408,7 +409,10 @@ func (g *TUIGuardian) showPanel() {
 		Blocking:  true,
 		Width:     76,
 		Height:    18,
-	}, g.newPanelDrawer())
+	}, &guardianPanelDrawer{
+		guardian:    g,
+		panelCursor: cursor,
+	})
 	api.RequestRedraw()
 }
 
@@ -448,23 +452,6 @@ type panelItem struct {
 type panelRenderRow struct {
 	text      string
 	itemIndex int
-}
-
-func (g *TUIGuardian) newPanelDrawer() *guardianPanelDrawer {
-	g.mu.RLock()
-	cursor := g.panelCursor
-	g.mu.RUnlock()
-
-	return &guardianPanelDrawer{
-		guardian:    g,
-		panelCursor: cursor,
-	}
-}
-
-func (g *TUIGuardian) setPanelCursor(cursor int) {
-	g.mu.Lock()
-	g.panelCursor = cursor
-	g.mu.Unlock()
 }
 
 func (d *guardianPanelDrawer) buildItems() []panelItem {
@@ -664,7 +651,9 @@ func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height i
 
 func (d *guardianPanelDrawer) saveCursor() {
 	if d.guardian != nil {
-		d.guardian.setPanelCursor(d.panelCursor)
+		d.guardian.mu.Lock()
+		d.guardian.panelCursor = d.panelCursor
+		d.guardian.mu.Unlock()
 	}
 }
 
@@ -712,7 +701,13 @@ func (d *guardianPanelDrawer) Update(msg tea.Msg) (tui.PanelDrawer, tea.Cmd) {
 	case "q", "esc":
 		d.guardian.hidePanel()
 	case "r":
-		d.guardian.publishSnapshotRequest()
+		d.guardian.mu.RLock()
+		bus := d.guardian.bus
+		d.guardian.mu.RUnlock()
+
+		if bus != nil {
+			bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotRequestTopic, nil))
+		}
 	case "c":
 		d.guardian.clearGrantsFromPanel()
 	}
@@ -1460,16 +1455,6 @@ func (g *TUIGuardian) grantsText() string {
 	}
 
 	return "Guardian grants: " + strings.Join(parts, "; ")
-}
-
-func (g *TUIGuardian) publishSnapshotRequest() {
-	g.mu.RLock()
-	bus := g.bus
-	g.mu.RUnlock()
-
-	if bus != nil {
-		bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotRequestTopic, nil))
-	}
 }
 
 func (g *TUIGuardian) clearGrantsFromPanel() {

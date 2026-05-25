@@ -1207,35 +1207,35 @@ func TestGuardianPanelDrawerCursorNavigationWraps(t *testing.T) {
 	drawer := &guardianPanelDrawer{guardian: New()}
 	drawer.buildItems()
 
-	assert.Equal(t, 0, drawer.panelCursor)
+	assert.Equal(t, 0, drawer.panelCursor())
 
 	drawer.moveCursor(1)
-	assert.Equal(t, 1, drawer.panelCursor)
+	assert.Equal(t, 1, drawer.panelCursor())
 
 	drawer.moveCursor(1)
-	assert.Equal(t, 2, drawer.panelCursor)
+	assert.Equal(t, 2, drawer.panelCursor())
 
 	drawer.moveCursor(1)
-	assert.Equal(t, 0, drawer.panelCursor)
+	assert.Equal(t, 0, drawer.panelCursor())
 
 	drawer.moveCursor(-1)
-	assert.Equal(t, 2, drawer.panelCursor)
+	assert.Equal(t, 2, drawer.panelCursor())
 }
 
 func TestGuardianPanelDrawerCursorClampsAfterItemsChange(t *testing.T) {
+	guardian := New()
+	guardian.setPanelCursor(99)
 	drawer := &guardianPanelDrawer{
-		guardian:     New(),
-		panelCursor:  99,
+		guardian:     guardian,
 		scrollOffset: 99,
 	}
 
 	drawer.buildItems()
-	assert.Equal(t, 2, drawer.panelCursor)
+	assert.Equal(t, 2, drawer.panelCursor())
 	assert.Equal(t, 2, drawer.scrollOffset)
 
-	drawer.items = nil
-	drawer.clampCursor()
-	assert.Equal(t, 0, drawer.panelCursor)
+	drawer.clampCursor(0)
+	assert.Equal(t, 0, drawer.panelCursor())
 	assert.Equal(t, 0, drawer.scrollOffset)
 }
 
@@ -1460,15 +1460,15 @@ func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
 
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	require.Nil(t, cmd)
-	assert.Equal(t, 1, drawer.panelCursor)
+	assert.Equal(t, 1, drawer.panelCursor())
 
 	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	require.Nil(t, cmd)
-	assert.Equal(t, 0, drawer.panelCursor)
+	assert.Equal(t, 0, drawer.panelCursor())
 
 	_, cmd = drawer.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	require.Nil(t, cmd)
-	assert.Equal(t, 0, drawer.panelCursor)
+	assert.Equal(t, 0, drawer.panelCursor())
 	assert.False(t, api.PanelVisible(guardianPanelID))
 
 	guardian.showPanel()
@@ -1481,7 +1481,7 @@ func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
 
 	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Nil(t, cmd)
-	assert.Equal(t, 0, drawer.panelCursor)
+	assert.Equal(t, 0, drawer.panelCursor())
 	assert.False(t, api.PanelVisible(guardianPanelID))
 }
 
@@ -1503,6 +1503,11 @@ func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
 
 	panel, ok := api.panel()
 	require.True(t, ok)
+	initialDrawer, ok := panel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+	assert.Contains(t, renderedPanel(t, initialDrawer, 60, 16), "grant-1")
+
+	redrawsBeforeClear := api.redrawCount()
 
 	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	_, _ = panel.drawer.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
@@ -1515,9 +1520,13 @@ func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
 	assert.Empty(t, clearRequest.GrantIDs)
 	assert.Empty(t, clearRequest.Scope)
 	assert.True(t, api.PanelVisible(guardianPanelID))
+	assert.Greater(t, api.redrawCount(), redrawsBeforeClear)
 
 	refreshedPanel, ok := api.panel()
 	require.True(t, ok)
+	refreshedDrawer, ok := refreshedPanel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+	assert.NotSame(t, initialDrawer, refreshedDrawer)
 	assert.Contains(t, renderedPanel(t, refreshedPanel.drawer, 60, 16), "Session grants:\n  none")
 }
 
@@ -1549,13 +1558,22 @@ func TestGuardianPanelRefreshPreservesCursorPosition(t *testing.T) {
 
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	require.Nil(t, cmd)
+	require.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 2)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Grants: []sdk.GuardianGrant{
+			{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession},
+		},
+	}))
 
 	refreshedPanel, ok := api.panel()
 	require.True(t, ok)
 	refreshedDrawer, ok := refreshedPanel.drawer.(*guardianPanelDrawer)
 	require.True(t, ok)
+	assert.NotSame(t, drawer, refreshedDrawer)
 	refreshedDrawer.buildItems()
-	assert.Equal(t, 3, refreshedDrawer.panelCursor)
+	assert.Equal(t, 3, refreshedDrawer.panelCursor())
 	assert.Contains(t, renderedPanel(t, refreshedDrawer, 60, 16), "> grant-1")
 }
 
@@ -1592,13 +1610,13 @@ func TestGuardianPanelDrawerFooterHintReflectsSelectedItem(t *testing.T) {
 	drawer := &guardianPanelDrawer{guardian: guardian}
 	drawer.buildItems()
 
-	drawer.panelCursor = 0
+	drawer.setPanelCursor(0)
 	assert.Equal(t, "up/down navigate · Enter select profile · q close", drawer.footerHint())
 
-	drawer.panelCursor = 3
+	drawer.setPanelCursor(3)
 	assert.Equal(t, "up/down navigate · q close", drawer.footerHint())
 
-	drawer.panelCursor = 4
+	drawer.setPanelCursor(4)
 	assert.Equal(t, "up/down navigate · q close", drawer.footerHint())
 
 	assert.Equal(t, "up/down navigate · q close", (&guardianPanelDrawer{}).footerHint())
@@ -1641,7 +1659,8 @@ func TestGuardianPanelDrawerDrawsCursorHeadersAndFooter(t *testing.T) {
 	})
 	drawer := &guardianPanelDrawer{guardian: guardian}
 	drawer.buildItems()
-	drawer.panelCursor = 3
+	drawer.setPanelCursor(3)
+
 	screen := uv.NewScreenBuffer(60, 16)
 
 	drawer.Draw(screen, uv.Rect(0, 0, 60, 16))
@@ -1702,15 +1721,43 @@ func TestGuardianPanelDrawerDrawUpdatesScrollOffsetForCursor(t *testing.T) {
 	guardian.setProfiles(profiles)
 	drawer := &guardianPanelDrawer{guardian: guardian}
 	drawer.buildItems()
-	drawer.panelCursor = 8
+
 	screen := uv.NewScreenBuffer(40, 8)
 
+	drawer.setPanelCursor(0)
+	drawer.Draw(screen, uv.Rect(0, 0, 40, 8))
+	assert.Equal(t, 0, drawer.scrollOffset)
+	assert.Contains(t, screen.Render(), "Guardian")
+
+	screen = uv.NewScreenBuffer(40, 8)
+
+	drawer.setPanelCursor(8)
 	drawer.Draw(screen, uv.Rect(0, 0, 40, 8))
 
 	rendered := screen.Render()
+
+	assert.Equal(t, 10, drawer.scrollOffset)
+	assert.Contains(t, rendered, "  p02")
 	assert.Contains(t, rendered, "> p05")
+	assert.Contains(t, rendered, "  p08")
 	assert.Contains(t, rendered, "up/down navigate")
 	assert.NotContains(t, rendered, "Guardian")
+	assert.NotContains(t, rendered, "  p01")
+	assert.NotContains(t, rendered, "  p09")
+
+	screen = uv.NewScreenBuffer(40, 8)
+
+	drawer.setPanelCursor(12)
+	drawer.Draw(screen, uv.Rect(0, 0, 40, 8))
+	assert.Equal(t, 12, drawer.scrollOffset)
+	assert.Contains(t, screen.Render(), "> p09")
+
+	screen = uv.NewScreenBuffer(40, 2)
+
+	drawer.setPanelCursor(8)
+	drawer.Draw(screen, uv.Rect(0, 0, 40, 2))
+	assert.Equal(t, 12, drawer.scrollOffset)
+	assert.Contains(t, screen.Render(), "> p05")
 }
 
 func TestGuardianCommandRejectsUnknownSubcommand(t *testing.T) {

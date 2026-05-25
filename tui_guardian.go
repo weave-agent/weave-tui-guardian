@@ -395,7 +395,6 @@ func (g *TUIGuardian) openGuardianPanel(bus sdk.Bus) {
 func (g *TUIGuardian) showPanel() {
 	g.mu.RLock()
 	api := g.api
-	cursor := g.panelCursor
 	g.mu.RUnlock()
 
 	if api == nil {
@@ -409,10 +408,7 @@ func (g *TUIGuardian) showPanel() {
 		Blocking:  true,
 		Width:     76,
 		Height:    18,
-	}, &guardianPanelDrawer{
-		guardian:    g,
-		panelCursor: cursor,
-	})
+	}, &guardianPanelDrawer{guardian: g})
 	api.RequestRedraw()
 }
 
@@ -430,8 +426,6 @@ func (g *TUIGuardian) refreshPanel() {
 
 type guardianPanelDrawer struct {
 	guardian     *TUIGuardian
-	items        []panelItem
-	panelCursor  int
 	scrollOffset int
 }
 
@@ -455,9 +449,15 @@ type panelRenderRow struct {
 }
 
 func (d *guardianPanelDrawer) buildItems() []panelItem {
+	items := d.panelItems()
+	d.clampCursor(len(items))
+
+	return items
+}
+
+func (d *guardianPanelDrawer) panelItems() []panelItem {
 	if d.guardian == nil {
-		d.items = nil
-		d.panelCursor = 0
+		d.setPanelCursor(0)
 
 		return nil
 	}
@@ -486,67 +486,62 @@ func (d *guardianPanelDrawer) buildItems() []panelItem {
 		items = append(items, panelItem{kind: itemDecision, label: decisionLabel(decision)})
 	}
 
-	d.items = items
-	d.clampCursor()
-	d.saveCursor()
-
-	return append([]panelItem(nil), items...)
+	return items
 }
 
-func (d *guardianPanelDrawer) clampCursor() {
-	if len(d.items) == 0 {
-		d.panelCursor = 0
+func (d *guardianPanelDrawer) clampCursor(itemCount int) {
+	cursor := d.panelCursor()
+	if itemCount == 0 {
+		d.setPanelCursor(0)
 		d.scrollOffset = 0
 
 		return
 	}
 
-	if d.panelCursor < 0 {
-		d.panelCursor = 0
+	if cursor < 0 {
+		cursor = 0
 	}
 
-	if d.panelCursor >= len(d.items) {
-		d.panelCursor = len(d.items) - 1
+	if cursor >= itemCount {
+		cursor = itemCount - 1
 	}
 
 	if d.scrollOffset < 0 {
 		d.scrollOffset = 0
 	}
 
-	if d.scrollOffset >= len(d.items) {
-		d.scrollOffset = len(d.items) - 1
+	if d.scrollOffset >= itemCount {
+		d.scrollOffset = itemCount - 1
 	}
+
+	d.setPanelCursor(cursor)
 }
 
 func (d *guardianPanelDrawer) moveCursor(delta int) {
-	if len(d.items) == 0 {
-		d.buildItems()
-	}
-
-	if len(d.items) == 0 {
-		d.panelCursor = 0
+	items := d.buildItems()
+	if len(items) == 0 {
+		d.setPanelCursor(0)
 
 		return
 	}
 
-	d.panelCursor = (d.panelCursor + delta) % len(d.items)
-	if d.panelCursor < 0 {
-		d.panelCursor += len(d.items)
+	cursor := (d.panelCursor() + delta) % len(items)
+	if cursor < 0 {
+		cursor += len(items)
 	}
 
-	d.saveCursor()
+	d.setPanelCursor(cursor)
 }
 
 func (d *guardianPanelDrawer) selectedItem() (panelItem, bool) {
-	if len(d.items) == 0 {
-		d.buildItems()
-	}
+	items := d.buildItems()
+	cursor := d.panelCursor()
 
-	if len(d.items) == 0 || d.panelCursor < 0 || d.panelCursor >= len(d.items) {
+	if len(items) == 0 || cursor < 0 || cursor >= len(items) {
 		return panelItem{}, false
 	}
 
-	return d.items[d.panelCursor], true
+	return items[cursor], true
 }
 
 func (d *guardianPanelDrawer) footerHint() string {
@@ -559,9 +554,7 @@ func (d *guardianPanelDrawer) footerHint() string {
 }
 
 func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
-	if len(d.items) == 0 {
-		d.buildItems()
-	}
+	items := d.buildItems()
 
 	rows := []panelRenderRow{
 		{text: "Guardian", itemIndex: -1},
@@ -570,25 +563,25 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 		{text: "", itemIndex: -1},
 	}
 
-	rows = d.appendSection(rows, "Profiles:", itemProfile)
+	rows = d.appendSection(rows, items, "Profiles:", itemProfile)
 	rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
-	rows = d.appendSection(rows, "Session grants:", itemGrant)
+	rows = d.appendSection(rows, items, "Session grants:", itemGrant)
 	rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
-	rows = d.appendSection(rows, "Recent decisions:", itemDecision)
+	rows = d.appendSection(rows, items, "Recent decisions:", itemDecision)
 
 	return rows
 }
 
-func (d *guardianPanelDrawer) appendSection(rows []panelRenderRow, title string, kind panelItemKind) []panelRenderRow {
+func (d *guardianPanelDrawer) appendSection(rows []panelRenderRow, items []panelItem, title string, kind panelItemKind) []panelRenderRow {
 	rows = append(rows, panelRenderRow{text: title, itemIndex: -1})
 	added := false
 
-	for itemIndex, item := range d.items {
+	for itemIndex, item := range items {
 		if item.kind != kind {
 			continue
 		}
 
-		rows = append(rows, panelRenderRow{text: d.itemLine(itemIndex, item), itemIndex: itemIndex})
+		rows = append(rows, panelRenderRow{text: d.itemLine(itemIndex, item, d.panelCursor()), itemIndex: itemIndex})
 		added = true
 	}
 
@@ -599,10 +592,10 @@ func (d *guardianPanelDrawer) appendSection(rows []panelRenderRow, title string,
 	return rows
 }
 
-func (d *guardianPanelDrawer) itemLine(index int, item panelItem) string {
-	cursor := " "
-	if index == d.panelCursor {
-		cursor = ">"
+func (d *guardianPanelDrawer) itemLine(index int, item panelItem, cursor int) string {
+	marker := " "
+	if index == cursor {
+		marker = ">"
 	}
 
 	label := item.label
@@ -610,7 +603,7 @@ func (d *guardianPanelDrawer) itemLine(index int, item panelItem) string {
 		label = "* " + label
 	}
 
-	return cursor + " " + label
+	return marker + " " + label
 }
 
 func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height int) {
@@ -621,9 +614,10 @@ func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height i
 	}
 
 	cursorRow := 0
+	cursor := d.panelCursor()
 
 	for i, row := range rows {
-		if row.itemIndex == d.panelCursor {
+		if row.itemIndex == cursor {
 			cursorRow = i
 			break
 		}
@@ -649,11 +643,17 @@ func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height i
 	d.scrollOffset = offset
 }
 
-func (d *guardianPanelDrawer) saveCursor() {
+func (d *guardianPanelDrawer) panelCursor() int {
+	if d.guardian == nil {
+		return 0
+	}
+
+	return d.guardian.currentPanelCursor()
+}
+
+func (d *guardianPanelDrawer) setPanelCursor(cursor int) {
 	if d.guardian != nil {
-		d.guardian.mu.Lock()
-		d.guardian.panelCursor = d.panelCursor
-		d.guardian.mu.Unlock()
+		d.guardian.setPanelCursor(cursor)
 	}
 }
 
@@ -1315,6 +1315,19 @@ func (g *TUIGuardian) setSandbox(sandbox string) {
 	g.mu.Unlock()
 }
 
+func (g *TUIGuardian) currentPanelCursor() int {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	return g.panelCursor
+}
+
+func (g *TUIGuardian) setPanelCursor(cursor int) {
+	g.mu.Lock()
+	g.panelCursor = cursor
+	g.mu.Unlock()
+}
+
 func (g *TUIGuardian) setGrants(grants []sdk.GuardianGrant) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -1326,12 +1339,8 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	names := defaultGuardianProfiles()
-	seen := make(map[string]bool, len(profiles)+len(names))
-
-	for _, name := range names {
-		seen[name] = true
-	}
+	names := make([]string, 0, len(profiles))
+	seen := make(map[string]bool, len(profiles))
 
 	for name := range profiles {
 		safeName := safeDisplay(name)
@@ -1341,21 +1350,19 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 		}
 	}
 
-	if g.status.profile != "" && !seen[g.status.profile] {
-		names = append(names, g.status.profile)
-	}
-
-	sortCustomProfiles(names)
+	sort.Strings(names)
 	g.profiles = names
 }
 
 func (g *TUIGuardian) knownProfilesLocked() []string {
-	if len(g.profiles) == 0 {
-		return defaultGuardianProfiles()
-	}
-
-	profiles := make([]string, 0, len(g.profiles)+1)
+	defaults := defaultGuardianProfiles()
+	profiles := make([]string, 0, len(defaults)+len(g.profiles)+1)
 	seen := make(map[string]bool, len(g.profiles)+1)
+
+	for _, profile := range defaults {
+		profiles = append(profiles, profile)
+		seen[profile] = true
+	}
 
 	for _, profile := range g.profiles {
 		profile = safeDisplay(profile)

@@ -509,10 +509,13 @@ func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
 
 	New().Register(ui)
 
-	require.Len(t, ui.keybindings(), 1)
+	require.Len(t, ui.keybindings(), 2)
 	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
 	assert.Equal(t, []string{"ctrl+s"}, ui.keybindings()[0].Keys)
 	assert.Equal(t, "Open Guardian panel", ui.keybindings()[0].Description)
+	assert.Equal(t, guardianProfileCycleKey, ui.keybindings()[1].Name)
+	assert.Equal(t, []string{"shift+tab"}, ui.keybindings()[1].Keys)
+	assert.Equal(t, "Cycle Guardian profile", ui.keybindings()[1].Description)
 }
 
 func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
@@ -530,7 +533,7 @@ func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
 	guardian.RegisterTUI(api)
 	guardian.RegisterWithBus(ui, bus)
 
-	require.Len(t, ui.keybindings(), 1)
+	require.Len(t, ui.keybindings(), 2)
 	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxCycleTopic)
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxModeChangeTopic)

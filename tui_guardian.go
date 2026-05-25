@@ -30,9 +30,10 @@ const (
 	guardianCommand = "guardian"
 	guardianPanelID = "guardian"
 
-	guardianPanelOpenTopic = "guardian.panel.open"
-	maxRecentDecisions     = 8
-	snapshotTimeout        = time.Second
+	guardianPanelOpenTopic  = "guardian.panel.open"
+	guardianProfileCycleKey = "guardian.profile.cycle"
+	maxRecentDecisions      = 8
+	snapshotTimeout         = time.Second
 
 	approvalAllowOnceOption       = "Allow once"
 	approvalAllowSessionOption    = "Allow similar for session"
@@ -155,6 +156,11 @@ func (g *TUIGuardian) Register(ui sdk.UI) {
 		Name:        guardianPanelOpenTopic,
 		Keys:        []string{"ctrl+s"},
 		Description: "Open Guardian panel",
+	})
+	ui.RegisterKeybinding(sdk.Keybinding{
+		Name:        guardianProfileCycleKey,
+		Keys:        []string{"shift+tab"},
+		Description: "Cycle Guardian profile",
 	})
 }
 

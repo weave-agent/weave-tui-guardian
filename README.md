@@ -30,7 +30,7 @@ The status updates from `guardian.profile.change`, Guardian snapshots, `sandbox.
 
 `Ctrl+S` opens the Guardian panel. It does not publish `sandbox.cycle` or `sandbox.mode.change`.
 
-`Shift+Tab` cycles to the next known Guardian profile when the Guardian panel is closed. The cycle order follows the profiles from Guardian snapshots, falling back to `ask`, `auto`, and `yolo` when no snapshot profiles are known.
+`Shift+Tab` cycles to the next known Guardian profile when the Guardian panel is closed. The cycle order is `ask`, `auto`, `yolo`, then custom profiles from Guardian snapshots sorted by name. If the current profile is not in the known list, it is appended before wrapping.
 
 ## Guardian Panel
 

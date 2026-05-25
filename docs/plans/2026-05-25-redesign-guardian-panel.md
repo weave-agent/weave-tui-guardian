@@ -1,5 +1,7 @@
 # Redesign Guardian Panel for Transparency and Interactivity
 
+Status: Completed on 2026-05-25.
+
 ## Overview
 Redesign the `tui-guardian` extension panel to address opaque interaction, add global profile cycling, and replace the tray-only panel with a focused modal overlay.
 
@@ -60,7 +62,7 @@ Key changes:
 ### Task 1: Add panel drawer state and flat list model
 - [x] Add `panelItem` struct and `panelCursor` fields to `guardianPanelDrawer`
 - [x] Add `buildItems()` method that flattens profiles, grants, decisions into selectable items
-- [x] Add `visibleItems()` helper that returns only selectable items with their display index
+- [x] Build selectable panel items directly in drawer state
 - [x] Add cursor bounds checking and wrap-around logic
 - [x] Write tests for `buildItems()` with various guardian states (profiles, grants, decisions, empty)
 - [x] Write tests for cursor navigation (move up, move down, wrap around)
@@ -138,9 +140,9 @@ const (
 )
 
 type panelItem struct {
-    kind  panelItemKind
-    label string
-    data  any // string for profile, sdk.GuardianGrant, sdk.GuardianDecision
+    kind    panelItemKind
+    label   string
+    profile string // set only for profile items
 }
 ```
 
@@ -149,7 +151,7 @@ type panelItem struct {
 type guardianPanelDrawer struct {
     guardian     *TUIGuardian
     items        []panelItem
-    cursor       int // index into items
+    panelCursor  int // index into items
     scrollOffset int // first visible item index
 }
 ```

@@ -69,6 +69,8 @@ type TUIGuardian struct {
 	grants                    []sdk.GuardianGrant
 	profiles                  []string
 	decisions                 []sdk.GuardianDecision
+	panelCursor               int
+	panelScrollOffset         int
 	allowUnsandboxedExpansion bool
 }
 
@@ -396,7 +398,7 @@ func (g *TUIGuardian) showPanel() {
 		Blocking:  true,
 		Width:     76,
 		Height:    18,
-	}, &guardianPanelDrawer{guardian: g})
+	}, g.newPanelDrawer())
 	api.RequestRedraw()
 }
 
@@ -428,19 +430,34 @@ const (
 )
 
 type panelItem struct {
-	kind  panelItemKind
-	label string
-	data  any
-}
-
-type visiblePanelItem struct {
-	displayIndex int
-	item         panelItem
+	kind    panelItemKind
+	label   string
+	profile string
 }
 
 type panelRenderRow struct {
 	text      string
 	itemIndex int
+}
+
+func (g *TUIGuardian) newPanelDrawer() *guardianPanelDrawer {
+	g.mu.RLock()
+	cursor := g.panelCursor
+	scrollOffset := g.panelScrollOffset
+	g.mu.RUnlock()
+
+	return &guardianPanelDrawer{
+		guardian:     g,
+		panelCursor:  cursor,
+		scrollOffset: scrollOffset,
+	}
+}
+
+func (g *TUIGuardian) setPanelPosition(cursor, scrollOffset int) {
+	g.mu.Lock()
+	g.panelCursor = cursor
+	g.panelScrollOffset = scrollOffset
+	g.mu.Unlock()
 }
 
 func (d *guardianPanelDrawer) buildItems() []panelItem {
@@ -468,34 +485,22 @@ func (d *guardianPanelDrawer) buildItems() []panelItem {
 			continue
 		}
 
-		items = append(items, panelItem{kind: itemProfile, label: label, data: label})
+		items = append(items, panelItem{kind: itemProfile, label: label, profile: label})
 	}
 
 	for _, grant := range grants {
-		items = append(items, panelItem{kind: itemGrant, label: grantLabel(grant), data: grant})
+		items = append(items, panelItem{kind: itemGrant, label: grantLabel(grant)})
 	}
 
 	for _, decision := range decisions {
-		items = append(items, panelItem{kind: itemDecision, label: decisionLabel(decision), data: decision})
+		items = append(items, panelItem{kind: itemDecision, label: decisionLabel(decision)})
 	}
 
 	d.items = items
 	d.clampCursor()
+	d.savePosition()
 
 	return append([]panelItem(nil), items...)
-}
-
-func (d *guardianPanelDrawer) visibleItems() []visiblePanelItem {
-	if len(d.items) == 0 {
-		d.buildItems()
-	}
-
-	visible := make([]visiblePanelItem, 0, len(d.items))
-	for i, item := range d.items {
-		visible = append(visible, visiblePanelItem{displayIndex: i, item: item})
-	}
-
-	return visible
 }
 
 func (d *guardianPanelDrawer) clampCursor() {
@@ -538,6 +543,8 @@ func (d *guardianPanelDrawer) moveCursor(delta int) {
 	if d.panelCursor < 0 {
 		d.panelCursor += len(d.items)
 	}
+
+	d.savePosition()
 }
 
 func (d *guardianPanelDrawer) selectedItem() (panelItem, bool) {
@@ -554,18 +561,11 @@ func (d *guardianPanelDrawer) selectedItem() (panelItem, bool) {
 
 func (d *guardianPanelDrawer) footerHint() string {
 	item, ok := d.selectedItem()
-	if !ok {
-		return "up/down navigate · q close"
+	if ok && item.kind == itemProfile {
+		return "up/down navigate · Enter select profile · q close"
 	}
 
-	switch item.kind {
-	case itemProfile:
-		return "up/down navigate · Enter select profile · q close"
-	case itemGrant, itemDecision:
-		return "up/down navigate · q close"
-	default:
-		return "up/down navigate · q close"
-	}
+	return "up/down navigate · q close"
 }
 
 func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
@@ -580,35 +580,30 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 		{text: "", itemIndex: -1},
 	}
 
-	sections := []struct {
-		title string
-		kind  panelItemKind
-	}{
-		{title: "Profiles:", kind: itemProfile},
-		{title: "Session grants:", kind: itemGrant},
-		{title: "Recent decisions:", kind: itemDecision},
+	rows = d.appendSection(rows, "Profiles:", itemProfile)
+	rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
+	rows = d.appendSection(rows, "Session grants:", itemGrant)
+	rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
+	rows = d.appendSection(rows, "Recent decisions:", itemDecision)
+
+	return rows
+}
+
+func (d *guardianPanelDrawer) appendSection(rows []panelRenderRow, title string, kind panelItemKind) []panelRenderRow {
+	rows = append(rows, panelRenderRow{text: title, itemIndex: -1})
+	added := false
+
+	for itemIndex, item := range d.items {
+		if item.kind != kind {
+			continue
+		}
+
+		rows = append(rows, panelRenderRow{text: d.itemLine(itemIndex, item), itemIndex: itemIndex})
+		added = true
 	}
 
-	for sectionIndex, section := range sections {
-		if sectionIndex > 0 {
-			rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
-		}
-
-		rows = append(rows, panelRenderRow{text: section.title, itemIndex: -1})
-		added := false
-
-		for itemIndex, item := range d.items {
-			if item.kind != section.kind {
-				continue
-			}
-
-			rows = append(rows, panelRenderRow{text: d.itemLine(itemIndex, item), itemIndex: itemIndex})
-			added = true
-		}
-
-		if !added {
-			rows = append(rows, panelRenderRow{text: "  none", itemIndex: -1})
-		}
+	if !added {
+		rows = append(rows, panelRenderRow{text: "  none", itemIndex: -1})
 	}
 
 	return rows
@@ -662,6 +657,13 @@ func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height i
 	}
 
 	d.scrollOffset = offset
+	d.savePosition()
+}
+
+func (d *guardianPanelDrawer) savePosition() {
+	if d.guardian != nil {
+		d.guardian.setPanelPosition(d.panelCursor, d.scrollOffset)
+	}
 }
 
 func (d *guardianPanelDrawer) Draw(scr uv.Screen, area uv.Rectangle) {
@@ -702,10 +704,8 @@ func (d *guardianPanelDrawer) Update(msg tea.Msg) (tui.PanelDrawer, tea.Cmd) {
 		d.moveCursor(1)
 	case "enter":
 		if item, ok := d.selectedItem(); ok && item.kind == itemProfile {
-			if profile, ok := item.data.(string); ok {
-				d.guardian.selectProfile(profile)
-				d.guardian.hidePanel()
-			}
+			d.guardian.selectProfile(item.profile)
+			d.guardian.hidePanel()
 		}
 	case "q", "esc":
 		d.guardian.hidePanel()
@@ -1421,55 +1421,6 @@ func (g *TUIGuardian) grantsText() string {
 	return "Guardian grants: " + strings.Join(parts, "; ")
 }
 
-func (g *TUIGuardian) panelLines() []string {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-
-	lines := []string{
-		"Guardian",
-		"Profile: " + safeDisplay(g.status.profile),
-		"Sandbox: " + safeDisplay(g.status.sandbox),
-		"",
-		"Profiles:",
-	}
-
-	profiles := g.profiles
-	if len(profiles) == 0 {
-		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
-	}
-
-	for i, profile := range profiles {
-		marker := " "
-		if profile == g.status.profile {
-			marker = "*"
-		}
-
-		lines = append(lines, fmt.Sprintf("  %d. %s %s", i+1, marker, safeDisplay(profile)))
-	}
-
-	lines = append(lines, "", "Session grants:")
-	if len(g.grants) == 0 {
-		lines = append(lines, "  none")
-	} else {
-		for _, grant := range g.grants {
-			lines = append(lines, "  "+grantLabel(grant))
-		}
-	}
-
-	lines = append(lines, "", "Recent decisions:")
-	if len(g.decisions) == 0 {
-		lines = append(lines, "  none")
-	} else {
-		for _, decision := range g.decisions {
-			lines = append(lines, "  "+decisionLabel(decision))
-		}
-	}
-
-	lines = append(lines, "", "r refresh  c clear grants")
-
-	return lines
-}
-
 func (g *TUIGuardian) publishSnapshotRequest() {
 	g.mu.RLock()
 	bus := g.bus
@@ -1504,19 +1455,19 @@ func (g *TUIGuardian) selectProfile(profile string) {
 		return
 	}
 
-	g.setProfile(next)
-
 	if bus != nil {
 		bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
 			PreviousProfile: current,
 			CurrentProfile:  next,
 		}))
+	} else {
+		g.setProfile(next)
 	}
 
 	g.refreshPanel()
 }
 
-func (g *TUIGuardian) cycleProfile() (string, string, bool) {
+func (g *TUIGuardian) cycleProfile() {
 	g.mu.RLock()
 	current := g.status.profile
 	profiles := append([]string(nil), g.profiles...)
@@ -1533,7 +1484,7 @@ func (g *TUIGuardian) cycleProfile() (string, string, bool) {
 	}
 
 	if len(profiles) == 0 {
-		return "", "", false
+		return
 	}
 
 	currentIndex := slices.Index(profiles, current)
@@ -1543,20 +1494,17 @@ func (g *TUIGuardian) cycleProfile() (string, string, bool) {
 
 	next := profiles[(currentIndex+1)%len(profiles)]
 	if next == "" || next == current {
-		return current, next, false
+		return
 	}
 
-	if bus != nil {
-		bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
-			PreviousProfile: current,
-			CurrentProfile:  next,
-		}))
-	} else {
-		g.setProfile(next)
-		g.refreshPanel()
+	if bus == nil {
+		return
 	}
 
-	return current, next, true
+	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+		PreviousProfile: current,
+		CurrentProfile:  next,
+	}))
 }
 
 func (g *TUIGuardian) hidePanel() {

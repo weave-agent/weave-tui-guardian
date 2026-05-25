@@ -8,3 +8,4 @@
 - `Shift+Tab` is handled globally in `RegisterTUI` to cycle Guardian profiles only while the Guardian panel is closed.
 - The Guardian panel drawer owns cursor navigation and handles `up`, `down`, `enter`, `q`, `esc`, `r`, and `c` keypresses.
 - Run `go test ./...` after changes.
+- Run `golangci-lint run` before completing panel or workflow changes when available.

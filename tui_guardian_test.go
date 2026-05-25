@@ -3,7 +3,6 @@ package tuiguardian
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -440,6 +439,15 @@ func (m *mockTUIAPI) panel() (mockPanel, bool) {
 	return panel, ok
 }
 
+func renderedPanel(t *testing.T, drawer tui.PanelDrawer, width, height int) string {
+	t.Helper()
+
+	screen := uv.NewScreenBuffer(width, height)
+	drawer.Draw(screen, uv.Rect(0, 0, width, height))
+
+	return screen.Render()
+}
+
 func (m *mockTUIAPI) redrawCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -610,7 +618,10 @@ func TestTUIGuardianRegisterTUIIgnoresShiftTabWhenPanelOpen(t *testing.T) {
 
 	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
 	assert.True(t, api.PanelVisible(guardianPanelID))
-	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: ask")
+
+	panel, ok := api.panel()
+	require.True(t, ok)
+	assert.Contains(t, renderedPanel(t, panel.drawer, 60, 14), "Profile: ask")
 }
 
 func TestTUIGuardianRegisterTUIDetectsShiftTabModifier(t *testing.T) {
@@ -844,22 +855,13 @@ func TestCycleProfileAdvancesAndWrapsKnownProfiles(t *testing.T) {
 	guardian.Register(ui)
 	guardian.RegisterWithBus(ui, bus)
 
-	previous, next, ok := guardian.cycleProfile()
-	require.True(t, ok)
-	assert.Equal(t, "ask", previous)
-	assert.Equal(t, "auto", next)
+	guardian.cycleProfile()
 	assert.Equal(t, "G:auto | SB:off", ui.status())
 
-	previous, next, ok = guardian.cycleProfile()
-	require.True(t, ok)
-	assert.Equal(t, "auto", previous)
-	assert.Equal(t, "yolo", next)
+	guardian.cycleProfile()
 	assert.Equal(t, "G:yolo | SB:off", ui.status())
 
-	previous, next, ok = guardian.cycleProfile()
-	require.True(t, ok)
-	assert.Equal(t, "yolo", previous)
-	assert.Equal(t, "ask", next)
+	guardian.cycleProfile()
 	assert.Equal(t, "G:ask | SB:off", ui.status())
 
 	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
@@ -884,22 +886,13 @@ func TestCycleProfileIncludesCustomProfilesInOrder(t *testing.T) {
 		},
 	}))
 
-	previous, next, ok := guardian.cycleProfile()
-	require.True(t, ok)
-	assert.Equal(t, "yolo", previous)
-	assert.Equal(t, "team", next)
+	guardian.cycleProfile()
 	assert.Equal(t, "G:team | SB:off", ui.status())
 
-	previous, next, ok = guardian.cycleProfile()
-	require.True(t, ok)
-	assert.Equal(t, "team", previous)
-	assert.Equal(t, "zeta", next)
+	guardian.cycleProfile()
 	assert.Equal(t, "G:zeta | SB:off", ui.status())
 
-	previous, next, ok = guardian.cycleProfile()
-	require.True(t, ok)
-	assert.Equal(t, "zeta", previous)
-	assert.Equal(t, "ask", next)
+	guardian.cycleProfile()
 	assert.Equal(t, "G:ask | SB:off", ui.status())
 }
 
@@ -911,10 +904,7 @@ func TestCycleProfileAddsCurrentCustomProfileBeforeWrapping(t *testing.T) {
 	guardian.RegisterWithBus(ui, bus)
 	guardian.setProfile("local")
 
-	previous, next, ok := guardian.cycleProfile()
-	require.True(t, ok)
-	assert.Equal(t, "local", previous)
-	assert.Equal(t, "ask", next)
+	guardian.cycleProfile()
 	assert.Equal(t, "G:ask | SB:off", ui.status())
 }
 
@@ -1028,12 +1018,15 @@ func TestGuardianPanelStateUpdatesFromSnapshotStatusAndDecisions(t *testing.T) {
 		Reason:    "blocked by policy",
 	}))
 
-	lines := strings.Join(guardian.panelLines(), "\n")
-	assert.Contains(t, lines, "Profile: team")
-	assert.Contains(t, lines, "Sandbox: on")
-	assert.Contains(t, lines, "4. * team")
-	assert.Contains(t, lines, "grant-1 go test ./...")
-	assert.Contains(t, lines, "block profile=team blocked by policy request=request-2")
+	panel, ok := api.panel()
+	require.True(t, ok)
+
+	rendered := renderedPanel(t, panel.drawer, 80, 18)
+	assert.Contains(t, rendered, "Profile: team")
+	assert.Contains(t, rendered, "Sandbox: on")
+	assert.Contains(t, rendered, "  * team")
+	assert.Contains(t, rendered, "grant-1 go test ./...")
+	assert.Contains(t, rendered, "block profile=team blocked by policy request=request-2")
 }
 
 func TestGuardianPanelDrawerBuildItemsFlattensGuardianState(t *testing.T) {
@@ -1087,9 +1080,9 @@ func TestGuardianPanelDrawerBuildItemsFlattensGuardianState(t *testing.T) {
 	})
 	assert.Equal(t, "grant-1 go test ./...", items[4].label)
 	assert.Equal(t, "block profile=team blocked by policy request=request-2", items[5].label)
-	assert.Equal(t, "team", items[3].data)
-	assert.IsType(t, sdk.GuardianGrant{}, items[4].data)
-	assert.IsType(t, sdk.GuardianDecision{}, items[5].data)
+	assert.Equal(t, "team", items[3].profile)
+	assert.Empty(t, items[4].profile)
+	assert.Empty(t, items[5].profile)
 }
 
 func TestGuardianPanelDrawerBuildItemsUsesDefaultProfilesWhenEmpty(t *testing.T) {
@@ -1103,26 +1096,6 @@ func TestGuardianPanelDrawerBuildItemsUsesDefaultProfilesWhenEmpty(t *testing.T)
 	for _, item := range items {
 		assert.Equal(t, itemProfile, item.kind)
 	}
-}
-
-func TestGuardianPanelDrawerVisibleItemsReturnsSelectableDisplayIndexes(t *testing.T) {
-	guardian := New()
-	guardian.setProfiles(map[string]sdk.GuardianProfile{
-		"team": {Name: "team"},
-	})
-	guardian.setGrants([]sdk.GuardianGrant{{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession}})
-	drawer := &guardianPanelDrawer{guardian: guardian}
-
-	visible := drawer.visibleItems()
-
-	require.Len(t, visible, 5)
-
-	for i, item := range visible {
-		assert.Equal(t, i, item.displayIndex)
-	}
-
-	assert.Equal(t, itemProfile, visible[0].item.kind)
-	assert.Equal(t, itemGrant, visible[4].item.kind)
 }
 
 func TestGuardianPanelDrawerCursorNavigationWraps(t *testing.T) {
@@ -1297,7 +1270,9 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "ask", change.PreviousProfile)
 	assert.Equal(t, "team", change.CurrentProfile)
-	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: team")
+	assert.Equal(t, "G:team | SB:off", ui.status())
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian profile changed: ask -> team", ui.notifications()[0].message)
 	assert.False(t, api.PanelVisible(guardianPanelID))
 }
 
@@ -1331,7 +1306,7 @@ func TestGuardianPanelEnterIgnoresNonProfileItems(t *testing.T) {
 	require.Nil(t, cmd)
 
 	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
-	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: ask")
+	assert.Equal(t, "G:ask | SB:off", ui.status())
 	assert.True(t, api.PanelVisible(guardianPanelID))
 }
 
@@ -1388,8 +1363,47 @@ func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
 
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 2)
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianClearGrantsTopic), 1)
-	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Session grants:\n  none")
 	assert.True(t, api.PanelVisible(guardianPanelID))
+
+	refreshedPanel, ok := api.panel()
+	require.True(t, ok)
+	assert.Contains(t, renderedPanel(t, refreshedPanel.drawer, 60, 16), "Session grants:\n  none")
+}
+
+func TestGuardianPanelRefreshPreservesCursorPosition(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Grants: []sdk.GuardianGrant{
+			{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession},
+		},
+	}))
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+
+	panel, ok := api.panel()
+	require.True(t, ok)
+	drawer, ok := panel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+	drawer.buildItems()
+	drawer.panelCursor = 3
+	drawer.savePosition()
+
+	_, cmd := drawer.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	require.Nil(t, cmd)
+
+	refreshedPanel, ok := api.panel()
+	require.True(t, ok)
+	refreshedDrawer, ok := refreshedPanel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+	refreshedDrawer.buildItems()
+	assert.Equal(t, 3, refreshedDrawer.panelCursor)
+	assert.Contains(t, renderedPanel(t, refreshedDrawer, 60, 16), "> grant-1")
 }
 
 func TestGuardianPanelDrawerHandlesInteractiveKeys(t *testing.T) {

@@ -1137,8 +1137,13 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 
 	panel, ok := api.panel()
 	require.True(t, ok)
-	assert.True(t, panel.drawer.Handles(tea.KeyPressMsg{Code: '4', Text: "4"}))
-	_, cmd := panel.drawer.Update(tea.KeyPressMsg{Code: '4', Text: "4"})
+	drawer, ok := panel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+	drawer.buildItems()
+	drawer.panelCursor = 3
+
+	assert.True(t, drawer.Handles(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	require.Nil(t, cmd)
 
@@ -1149,9 +1154,10 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	assert.Equal(t, "ask", change.PreviousProfile)
 	assert.Equal(t, "team", change.CurrentProfile)
 	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: team")
+	assert.False(t, api.PanelVisible(guardianPanelID))
 }
 
-func TestGuardianPanelProfileSelectionIgnoresCurrentAndOutOfRangeProfiles(t *testing.T) {
+func TestGuardianPanelEnterIgnoresNonProfileItems(t *testing.T) {
 	ui := newMockUI()
 	api := newMockTUIAPI()
 	bus := newMockBus()
@@ -1164,19 +1170,46 @@ func TestGuardianPanelProfileSelectionIgnoresCurrentAndOutOfRangeProfiles(t *tes
 		Profiles: map[string]sdk.GuardianProfile{
 			"team": {Name: "team"},
 		},
+		Grants: []sdk.GuardianGrant{
+			{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession},
+		},
 	}))
 	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
 
 	panel, ok := api.panel()
 	require.True(t, ok)
+	drawer, ok := panel.drawer.(*guardianPanelDrawer)
+	require.True(t, ok)
+	drawer.buildItems()
+	drawer.panelCursor = 4
 
-	_, cmd := panel.drawer.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
-	require.Nil(t, cmd)
-	_, cmd = panel.drawer.Update(tea.KeyPressMsg{Code: '9', Text: "9"})
+	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.Nil(t, cmd)
 
 	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
 	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Profile: ask")
+	assert.True(t, api.PanelVisible(guardianPanelID))
+}
+
+func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
+	drawer := &guardianPanelDrawer{guardian: New()}
+	drawer.buildItems()
+
+	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.Nil(t, cmd)
+	assert.Equal(t, 1, drawer.panelCursor)
+
+	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	require.Nil(t, cmd)
+	assert.Equal(t, 0, drawer.panelCursor)
+
+	_, cmd = drawer.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	require.Nil(t, cmd)
+	assert.Equal(t, 0, drawer.panelCursor)
+
+	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Nil(t, cmd)
+	assert.Equal(t, 0, drawer.panelCursor)
 }
 
 func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
@@ -1204,6 +1237,52 @@ func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 2)
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianClearGrantsTopic), 1)
 	assert.Contains(t, strings.Join(guardian.panelLines(), "\n"), "Session grants:\n  none")
+	assert.True(t, api.PanelVisible(guardianPanelID))
+}
+
+func TestGuardianPanelDrawerHandlesInteractiveKeys(t *testing.T) {
+	drawer := &guardianPanelDrawer{guardian: New()}
+
+	for _, msg := range []tea.KeyPressMsg{
+		{Code: tea.KeyUp},
+		{Code: tea.KeyDown},
+		{Code: tea.KeyEnter},
+		{Code: 'q', Text: "q"},
+		{Code: tea.KeyEscape},
+		{Code: 'r', Text: "r"},
+		{Code: 'c', Text: "c"},
+	} {
+		assert.True(t, drawer.Handles(msg), msg.Keystroke())
+	}
+
+	for _, msg := range []tea.KeyPressMsg{
+		{Code: '1', Text: "1"},
+		{Code: 'x', Text: "x"},
+		{Code: tea.KeyTab},
+	} {
+		assert.False(t, drawer.Handles(msg), msg.Keystroke())
+	}
+
+	assert.False(t, drawer.Handles(struct{}{}))
+}
+
+func TestGuardianPanelDrawerFooterHintReflectsSelectedItem(t *testing.T) {
+	guardian := New()
+	guardian.setGrants([]sdk.GuardianGrant{{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession}})
+	guardian.addDecision(sdk.GuardianDecision{ID: "decision-1", Action: sdk.GuardianDecisionBlock})
+	drawer := &guardianPanelDrawer{guardian: guardian}
+	drawer.buildItems()
+
+	drawer.panelCursor = 0
+	assert.Equal(t, "up/down navigate · Enter select profile · q close", drawer.footerHint())
+
+	drawer.panelCursor = 3
+	assert.Equal(t, "up/down navigate · q close", drawer.footerHint())
+
+	drawer.panelCursor = 4
+	assert.Equal(t, "up/down navigate · q close", drawer.footerHint())
+
+	assert.Equal(t, "up/down navigate · q close", (&guardianPanelDrawer{}).footerHint())
 }
 
 func TestGuardianPanelDrawerDrawsStableContent(t *testing.T) {

@@ -67,16 +67,16 @@ Key changes:
 - [x] Run tests — must pass before next task
 
 ### Task 2: Implement arrow key navigation and footer hints
-- [ ] Handle `tea.KeyPressMsg` in `guardianPanelDrawer.Update` for `↑`, `↓`, `enter`, `q`, `esc`, `r`, `c`
-- [ ] Update `Handles` to return true for navigation keys, action keys, and close keys
-- [ ] Add `footerHint()` method that returns context-aware hint based on cursor item type
-- [ ] Ensure `Enter` on a profile publishes `GuardianProfileChangeTopic` and closes panel
-- [ ] Ensure `r` publishes snapshot request without closing panel
-- [ ] Ensure `c` publishes clear-grants request without closing panel
-- [ ] Write tests for `Update` with each key (navigation, selection, refresh, clear, close)
-- [ ] Write tests for `Handles` returning correct values per key
-- [ ] Write tests for `footerHint()` output per item type
-- [ ] Run tests — must pass before next task
+- [x] Handle `tea.KeyPressMsg` in `guardianPanelDrawer.Update` for `↑`, `↓`, `enter`, `q`, `esc`, `r`, `c`
+- [x] Update `Handles` to return true for navigation keys, action keys, and close keys
+- [x] Add `footerHint()` method that returns context-aware hint based on cursor item type
+- [x] Ensure `Enter` on a profile publishes `GuardianProfileChangeTopic` and closes panel
+- [x] Ensure `r` publishes snapshot request without closing panel
+- [x] Ensure `c` publishes clear-grants request without closing panel
+- [x] Write tests for `Update` with each key (navigation, selection, refresh, clear, close)
+- [x] Write tests for `Handles` returning correct values per key
+- [x] Write tests for `footerHint()` output per item type
+- [x] Run tests — must pass before next task
 
 ### Task 3: Change panel to modal overlay and add close support
 - [ ] Change `PanelConfig.Placement` from `TrayOnly` to `AsOverlay`

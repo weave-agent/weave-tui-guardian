@@ -522,6 +522,33 @@ func (d *guardianPanelDrawer) moveCursor(delta int) {
 	}
 }
 
+func (d *guardianPanelDrawer) selectedItem() (panelItem, bool) {
+	if len(d.items) == 0 {
+		d.buildItems()
+	}
+	if len(d.items) == 0 || d.panelCursor < 0 || d.panelCursor >= len(d.items) {
+		return panelItem{}, false
+	}
+
+	return d.items[d.panelCursor], true
+}
+
+func (d *guardianPanelDrawer) footerHint() string {
+	item, ok := d.selectedItem()
+	if !ok {
+		return "up/down navigate · q close"
+	}
+
+	switch item.kind {
+	case itemProfile:
+		return "up/down navigate · Enter select profile · q close"
+	case itemGrant, itemDecision:
+		return "up/down navigate · q close"
+	default:
+		return "up/down navigate · q close"
+	}
+}
+
 func (d *guardianPanelDrawer) Draw(scr uv.Screen, area uv.Rectangle) {
 	if area.Dx() <= 0 || area.Dy() <= 0 {
 		return
@@ -544,14 +571,23 @@ func (d *guardianPanelDrawer) Update(msg tea.Msg) (tui.PanelDrawer, tea.Cmd) {
 
 	key := keyMsg.Keystroke()
 	switch key {
+	case "up":
+		d.moveCursor(-1)
+	case "down":
+		d.moveCursor(1)
+	case "enter":
+		if item, ok := d.selectedItem(); ok && item.kind == itemProfile {
+			if profile, ok := item.data.(string); ok {
+				d.guardian.selectProfile(profile)
+				d.guardian.hidePanel()
+			}
+		}
+	case "q", "esc":
+		return d, nil
 	case "r":
 		d.guardian.publishSnapshotRequest()
 	case "c":
 		d.guardian.clearGrantsFromPanel()
-	default:
-		if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-			d.guardian.selectProfileByIndex(int(key[0] - '1'))
-		}
 	}
 
 	return d, nil
@@ -565,7 +601,12 @@ func (d *guardianPanelDrawer) Handles(msg tea.Msg) bool {
 
 	key := keyMsg.Keystroke()
 
-	return key == "r" || key == "c" || (len(key) == 1 && key[0] >= '1' && key[0] <= '9')
+	switch key {
+	case "up", "down", "enter", "q", "esc", "r", "c":
+		return true
+	default:
+		return false
+	}
 }
 
 func (g *TUIGuardian) handleSandboxExpansion(ui sdk.UI, bus sdk.Bus, ev sdk.Event) {
@@ -1320,22 +1361,13 @@ func (g *TUIGuardian) clearGrantsFromPanel() {
 	g.refreshPanel()
 }
 
-func (g *TUIGuardian) selectProfileByIndex(index int) {
+func (g *TUIGuardian) selectProfile(profile string) {
 	g.mu.RLock()
-	profiles := append([]string(nil), g.profiles...)
 	current := g.status.profile
 	bus := g.bus
 	g.mu.RUnlock()
 
-	if len(profiles) == 0 {
-		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
-	}
-
-	if index < 0 || index >= len(profiles) {
-		return
-	}
-
-	next := safeDisplay(profiles[index])
+	next := safeDisplay(profile)
 	if next == "" || next == current {
 		return
 	}
@@ -1350,6 +1382,17 @@ func (g *TUIGuardian) selectProfileByIndex(index int) {
 	}
 
 	g.refreshPanel()
+}
+
+func (g *TUIGuardian) hidePanel() {
+	g.mu.RLock()
+	api := g.api
+	g.mu.RUnlock()
+
+	if api != nil {
+		api.HidePanel(guardianPanelID)
+		api.RequestRedraw()
+	}
 }
 
 func grantLabel(grant sdk.GuardianGrant) string {

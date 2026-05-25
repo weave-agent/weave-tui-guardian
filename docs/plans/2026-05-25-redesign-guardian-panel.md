@@ -101,14 +101,14 @@ Key changes:
 - [x] Run tests — must pass before next task
 
 ### Task 5: Update panel rendering with cursor and hints
-- [ ] Update `guardianPanelDrawer.Draw` to render cursor indicator (`>`) on current item
-- [ ] Use existing weave-tui panel styling (match tray/auth selector patterns)
-- [ ] Render footer hint line at bottom of panel
-- [ ] Handle scrolling when items exceed panel height (keep cursor centered)
-- [ ] Ensure section headers ("Profiles:", "Session grants:", "Recent decisions:") are non-selectable and visually distinct
-- [ ] Write tests for `Draw` output verifying cursor position, section headers, and footer
-- [ ] Write tests for scroll offset calculation
-- [ ] Run tests — must pass before next task
+- [x] Update `guardianPanelDrawer.Draw` to render cursor indicator (`>`) on current item
+- [x] Use existing weave-tui panel styling (match tray/auth selector patterns)
+- [x] Render footer hint line at bottom of panel
+- [x] Handle scrolling when items exceed panel height (keep cursor centered)
+- [x] Ensure section headers ("Profiles:", "Session grants:", "Recent decisions:") are non-selectable and visually distinct
+- [x] Write tests for `Draw` output verifying cursor position, section headers, and footer
+- [x] Write tests for scroll offset calculation
+- [x] Run tests — must pass before next task
 
 ### Task 6: Verify acceptance criteria and final checks
 - [ ] Verify all requirements from Overview are implemented

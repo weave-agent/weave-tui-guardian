@@ -1448,6 +1448,63 @@ func TestGuardianPanelDrawerDrawsStableContent(t *testing.T) {
 	assert.Contains(t, rendered, "Sandbox: on")
 }
 
+func TestGuardianPanelDrawerDrawsCursorHeadersAndFooter(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("auto")
+	guardian.setSandbox("on")
+	guardian.setGrants([]sdk.GuardianGrant{
+		{
+			ID:    "grant-1",
+			Scope: sdk.GuardianGrantScopeSession,
+			Request: sdk.GuardianRequest{
+				Command: "go test ./...",
+			},
+		},
+	})
+	guardian.addDecision(sdk.GuardianDecision{
+		ID:        "decision-1",
+		RequestID: "request-1",
+		Action:    sdk.GuardianDecisionBlock,
+		Profile:   "auto",
+		Reason:    "blocked by policy",
+	})
+	drawer := &guardianPanelDrawer{guardian: guardian}
+	drawer.buildItems()
+	drawer.panelCursor = 3
+	screen := uv.NewScreenBuffer(60, 16)
+
+	drawer.Draw(screen, uv.Rect(0, 0, 60, 16))
+
+	rendered := screen.Render()
+	assert.Contains(t, rendered, "Profiles:")
+	assert.Contains(t, rendered, "Session grants:")
+	assert.Contains(t, rendered, "Recent decisions:")
+	assert.Contains(t, rendered, "> grant-1 go test ./...")
+	assert.Contains(t, rendered, "  * auto")
+	assert.Contains(t, rendered, "up/down navigate · q close")
+	assert.NotContains(t, rendered, "> Session grants:")
+}
+
+func TestGuardianPanelDrawerDrawUpdatesScrollOffsetForCursor(t *testing.T) {
+	guardian := New()
+	profiles := make(map[string]sdk.GuardianProfile)
+	for _, profile := range []string{"p00", "p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09"} {
+		profiles[profile] = sdk.GuardianProfile{Name: profile}
+	}
+	guardian.setProfiles(profiles)
+	drawer := &guardianPanelDrawer{guardian: guardian}
+	drawer.buildItems()
+	drawer.panelCursor = 8
+	screen := uv.NewScreenBuffer(40, 8)
+
+	drawer.Draw(screen, uv.Rect(0, 0, 40, 8))
+
+	assert.Equal(t, 10, drawer.scrollOffset)
+	rendered := screen.Render()
+	assert.Contains(t, rendered, "> p05")
+	assert.NotContains(t, rendered, "Guardian")
+}
+
 func TestGuardianCommandRejectsUnknownSubcommand(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()

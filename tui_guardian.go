@@ -438,6 +438,11 @@ type visiblePanelItem struct {
 	item         panelItem
 }
 
+type panelRenderRow struct {
+	text      string
+	itemIndex int
+}
+
 func (d *guardianPanelDrawer) buildItems() []panelItem {
 	if d.guardian == nil {
 		d.items = nil
@@ -558,18 +563,120 @@ func (d *guardianPanelDrawer) footerHint() string {
 	}
 }
 
+func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
+	if len(d.items) == 0 {
+		d.buildItems()
+	}
+
+	rows := []panelRenderRow{
+		{text: "Guardian", itemIndex: -1},
+		{text: "Profile: " + d.guardian.currentProfile(), itemIndex: -1},
+		{text: "Sandbox: " + d.guardian.currentSandbox(), itemIndex: -1},
+		{text: "", itemIndex: -1},
+	}
+
+	sections := []struct {
+		title string
+		kind  panelItemKind
+	}{
+		{title: "Profiles:", kind: itemProfile},
+		{title: "Session grants:", kind: itemGrant},
+		{title: "Recent decisions:", kind: itemDecision},
+	}
+
+	for sectionIndex, section := range sections {
+		if sectionIndex > 0 {
+			rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
+		}
+
+		rows = append(rows, panelRenderRow{text: section.title, itemIndex: -1})
+		added := false
+		for itemIndex, item := range d.items {
+			if item.kind != section.kind {
+				continue
+			}
+
+			rows = append(rows, panelRenderRow{text: d.itemLine(itemIndex, item), itemIndex: itemIndex})
+			added = true
+		}
+		if !added {
+			rows = append(rows, panelRenderRow{text: "  none", itemIndex: -1})
+		}
+	}
+
+	return rows
+}
+
+func (d *guardianPanelDrawer) itemLine(index int, item panelItem) string {
+	cursor := " "
+	if index == d.panelCursor {
+		cursor = ">"
+	}
+
+	label := item.label
+	if item.kind == itemProfile && label == d.guardian.currentProfile() {
+		label = "* " + label
+	}
+
+	return cursor + " " + label
+}
+
+func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height int) {
+	if height <= 0 || len(rows) <= height {
+		d.scrollOffset = 0
+
+		return
+	}
+
+	cursorRow := 0
+	for i, row := range rows {
+		if row.itemIndex == d.panelCursor {
+			cursorRow = i
+			break
+		}
+	}
+
+	if cursorRow < height {
+		d.scrollOffset = 0
+
+		return
+	}
+
+	offset := cursorRow - height/2
+	maxOffset := len(rows) - height
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > maxOffset {
+		offset = maxOffset
+	}
+
+	d.scrollOffset = offset
+}
+
 func (d *guardianPanelDrawer) Draw(scr uv.Screen, area uv.Rectangle) {
 	if area.Dx() <= 0 || area.Dy() <= 0 {
 		return
 	}
 
-	for i, line := range d.guardian.panelLines() {
-		if i >= area.Dy() {
-			return
+	rows := d.renderRows()
+	bodyHeight := area.Dy() - 1
+	if bodyHeight < 0 {
+		bodyHeight = 0
+	}
+	d.updateScrollOffset(rows, bodyHeight)
+
+	for i := 0; i < bodyHeight; i++ {
+		rowIndex := d.scrollOffset + i
+		if rowIndex >= len(rows) {
+			break
 		}
 
-		uv.NewStyledString(truncate(line, area.Dx())).Draw(scr, uv.Rect(area.Min.X, area.Min.Y+i, area.Dx(), 1))
+		uv.NewStyledString(truncate(rows[rowIndex].text, area.Dx())).Draw(scr, uv.Rect(area.Min.X, area.Min.Y+i, area.Dx(), 1))
 	}
+
+	footerY := area.Min.Y + area.Dy() - 1
+	uv.NewStyledString(truncate(d.footerHint(), area.Dx())).Draw(scr, uv.Rect(area.Min.X, footerY, area.Dx(), 1))
 }
 
 func (d *guardianPanelDrawer) Update(msg tea.Msg) (tui.PanelDrawer, tea.Cmd) {
@@ -1252,6 +1359,13 @@ func (g *TUIGuardian) currentProfile() string {
 	defer g.mu.RUnlock()
 
 	return g.status.profile
+}
+
+func (g *TUIGuardian) currentSandbox() string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	return g.status.sandbox
 }
 
 func (g *TUIGuardian) statusText() string {

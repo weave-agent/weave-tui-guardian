@@ -7,5 +7,6 @@
 - `Ctrl+S` opens the Guardian modal overlay panel and must not revive `sandbox.cycle` or `sandbox.mode.change`.
 - `Shift+Tab` is handled globally in `RegisterTUI` to cycle Guardian profiles only while the Guardian panel is closed.
 - The Guardian panel drawer owns cursor navigation and handles `up`, `down`, `enter`, `q`, `esc`, `r`, and `c` keypresses.
+- `TUIGuardian` stores `panelCursor`; new panel drawers rehydrate it so refreshes preserve the selected row.
 - Run `go test ./...` after changes.
 - Run `golangci-lint run` before completing panel or workflow changes when available.

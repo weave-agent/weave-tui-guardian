@@ -154,6 +154,10 @@ type guardianPanelDrawer struct {
     panelCursor  int // index into items
     scrollOffset int // first visible item index
 }
+
+type TUIGuardian struct {
+    panelCursor int // persisted so refreshed drawers keep the selected row
+}
 ```
 
 ### Footer hints
@@ -163,7 +167,7 @@ type guardianPanelDrawer struct {
 - Default: `↑↓ navigate · q close`
 
 ### Profile cycling order
-Cycles through `profiles` slice: `ask` → `auto` → `yolo` → custom profiles → back to `ask`.
+Cycles through `knownProfilesLocked()`: `ask` → `auto` → `yolo` → sorted custom/current profiles → back to `ask`.
 
 ## Post-Completion
 

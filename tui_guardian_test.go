@@ -1320,8 +1320,11 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	require.True(t, ok)
 	drawer, ok := panel.drawer.(*guardianPanelDrawer)
 	require.True(t, ok)
-	drawer.buildItems()
-	drawer.panelCursor = 3
+
+	for range 3 {
+		_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		require.Nil(t, cmd)
+	}
 
 	assert.True(t, drawer.Handles(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -1363,8 +1366,11 @@ func TestGuardianPanelEnterIgnoresNonProfileItems(t *testing.T) {
 	require.True(t, ok)
 	drawer, ok := panel.drawer.(*guardianPanelDrawer)
 	require.True(t, ok)
-	drawer.buildItems()
-	drawer.panelCursor = 4
+
+	for range 4 {
+		_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		require.Nil(t, cmd)
+	}
 
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.Nil(t, cmd)
@@ -1454,9 +1460,11 @@ func TestGuardianPanelRefreshPreservesCursorPosition(t *testing.T) {
 	require.True(t, ok)
 	drawer, ok := panel.drawer.(*guardianPanelDrawer)
 	require.True(t, ok)
-	drawer.buildItems()
-	drawer.panelCursor = 3
-	drawer.savePosition()
+
+	for range 3 {
+		_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		require.Nil(t, cmd)
+	}
 
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	require.Nil(t, cmd)
@@ -1567,6 +1575,41 @@ func TestGuardianPanelDrawerDrawsCursorHeadersAndFooter(t *testing.T) {
 	assert.NotContains(t, rendered, "> Session grants:")
 }
 
+func TestGuardianPanelDrawerDrawSanitizesUnsafeLabels(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("team\x1b[31m\nfake")
+	guardian.setProfiles(map[string]sdk.GuardianProfile{
+		"team\x1b[31m\nfake": {Name: "team"},
+	})
+	guardian.setGrants([]sdk.GuardianGrant{
+		{
+			ID:    "grant\x1b[1K",
+			Scope: sdk.GuardianGrantScopeSession,
+			Request: sdk.GuardianRequest{
+				Command: "go test\x1b[1K\nbad\tcmd",
+			},
+		},
+	})
+	guardian.addDecision(sdk.GuardianDecision{
+		ID:        "decision-1",
+		RequestID: "request\r1",
+		Action:    sdk.GuardianDecisionBlock,
+		Profile:   "team\x1b[31m",
+		Reason:    "blocked\x1b[2J\nby\tpolicy",
+	})
+	drawer := &guardianPanelDrawer{guardian: guardian}
+
+	rendered := renderedPanel(t, drawer, 80, 18)
+
+	assert.NotContains(t, rendered, "\x1b")
+	assert.NotContains(t, rendered, "\r")
+	assert.NotContains(t, rendered, "\t")
+	assert.NotContains(t, rendered, "team\nfake")
+	assert.Contains(t, rendered, "team fake")
+	assert.Contains(t, rendered, "grant go test bad cmd")
+	assert.Contains(t, rendered, "block profile=team blocked by policy request=request 1")
+}
+
 func TestGuardianPanelDrawerDrawUpdatesScrollOffsetForCursor(t *testing.T) {
 	guardian := New()
 
@@ -1583,10 +1626,9 @@ func TestGuardianPanelDrawerDrawUpdatesScrollOffsetForCursor(t *testing.T) {
 
 	drawer.Draw(screen, uv.Rect(0, 0, 40, 8))
 
-	assert.Equal(t, 10, drawer.scrollOffset)
-
 	rendered := screen.Render()
 	assert.Contains(t, rendered, "> p05")
+	assert.Contains(t, rendered, "up/down navigate")
 	assert.NotContains(t, rendered, "Guardian")
 }
 

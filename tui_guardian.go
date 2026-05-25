@@ -70,7 +70,6 @@ type TUIGuardian struct {
 	profiles                  []string
 	decisions                 []sdk.GuardianDecision
 	panelCursor               int
-	panelScrollOffset         int
 	allowUnsandboxedExpansion bool
 }
 
@@ -114,6 +113,7 @@ func New() *TUIGuardian {
 			profile: defaultGuardianProfile,
 			sandbox: defaultSandboxState,
 		},
+		profiles:                  defaultGuardianProfiles(),
 		allowUnsandboxedExpansion: true,
 	}
 }
@@ -447,20 +447,17 @@ type panelRenderRow struct {
 func (g *TUIGuardian) newPanelDrawer() *guardianPanelDrawer {
 	g.mu.RLock()
 	cursor := g.panelCursor
-	scrollOffset := g.panelScrollOffset
 	g.mu.RUnlock()
 
 	return &guardianPanelDrawer{
-		guardian:     g,
-		panelCursor:  cursor,
-		scrollOffset: scrollOffset,
+		guardian:    g,
+		panelCursor: cursor,
 	}
 }
 
-func (g *TUIGuardian) setPanelPosition(cursor, scrollOffset int) {
+func (g *TUIGuardian) setPanelCursor(cursor int) {
 	g.mu.Lock()
 	g.panelCursor = cursor
-	g.panelScrollOffset = scrollOffset
 	g.mu.Unlock()
 }
 
@@ -498,7 +495,7 @@ func (d *guardianPanelDrawer) buildItems() []panelItem {
 
 	d.items = items
 	d.clampCursor()
-	d.savePosition()
+	d.saveCursor()
 
 	return append([]panelItem(nil), items...)
 }
@@ -544,7 +541,7 @@ func (d *guardianPanelDrawer) moveCursor(delta int) {
 		d.panelCursor += len(d.items)
 	}
 
-	d.savePosition()
+	d.saveCursor()
 }
 
 func (d *guardianPanelDrawer) selectedItem() (panelItem, bool) {
@@ -657,12 +654,11 @@ func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height i
 	}
 
 	d.scrollOffset = offset
-	d.savePosition()
 }
 
-func (d *guardianPanelDrawer) savePosition() {
+func (d *guardianPanelDrawer) saveCursor() {
 	if d.guardian != nil {
-		d.guardian.setPanelPosition(d.panelCursor, d.scrollOffset)
+		d.guardian.setPanelCursor(d.panelCursor)
 	}
 }
 
@@ -833,8 +829,12 @@ func (g *TUIGuardian) addProfile(profile string) {
 	}
 
 	g.mu.Lock()
+	if len(g.profiles) == 0 {
+		g.profiles = defaultGuardianProfiles()
+	}
+
 	g.profiles = append(g.profiles, profile)
-	sort.Strings(g.profiles)
+	sortCustomProfiles(g.profiles)
 	g.mu.Unlock()
 }
 
@@ -1325,11 +1325,10 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	names := make([]string, 0, len(profiles)+3)
-	seen := make(map[string]bool, len(profiles)+3)
+	names := defaultGuardianProfiles()
+	seen := make(map[string]bool, len(profiles)+len(names))
 
-	for _, name := range []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile} {
-		names = append(names, name)
+	for _, name := range names {
 		seen[name] = true
 	}
 
@@ -1345,36 +1344,44 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 		names = append(names, g.status.profile)
 	}
 
-	sort.Strings(names[3:])
+	sortCustomProfiles(names)
 	g.profiles = names
 }
 
 func (g *TUIGuardian) knownProfilesLocked() []string {
-	seen := make(map[string]bool, len(g.profiles)+3)
-	profiles := make([]string, 0, len(g.profiles)+3)
-
-	for _, profile := range []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile} {
-		profiles = append(profiles, profile)
-		seen[profile] = true
+	if len(g.profiles) == 0 {
+		return defaultGuardianProfiles()
 	}
 
-	custom := make([]string, 0, len(g.profiles)+1)
+	profiles := make([]string, 0, len(g.profiles)+1)
+	seen := make(map[string]bool, len(g.profiles)+1)
+
 	for _, profile := range g.profiles {
 		profile = safeDisplay(profile)
 		if profile != "" && !seen[profile] {
-			custom = append(custom, profile)
+			profiles = append(profiles, profile)
 			seen[profile] = true
 		}
 	}
 
 	current := safeDisplay(g.status.profile)
 	if current != "" && !seen[current] {
-		custom = append(custom, current)
+		profiles = append(profiles, current)
 	}
 
-	sort.Strings(custom)
+	sortCustomProfiles(profiles)
 
-	return append(profiles, custom...)
+	return profiles
+}
+
+func defaultGuardianProfiles() []string {
+	return []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
+}
+
+func sortCustomProfiles(profiles []string) {
+	if len(profiles) > 3 {
+		sort.Strings(profiles[3:])
+	}
 }
 
 func (g *TUIGuardian) addDecision(decision sdk.GuardianDecision) {

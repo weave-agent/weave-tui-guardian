@@ -1,0 +1,174 @@
+# Redesign Guardian Panel for Transparency and Interactivity
+
+## Overview
+Redesign the `tui-guardian` extension panel to address opaque interaction, add global profile cycling, and replace the tray-only panel with a focused modal overlay.
+
+Key changes:
+- Panel becomes an `AsOverlay` + `Blocking` modal (no tray tab)
+- Flat list with visual cursor navigation (`↑`/`↓`, `Enter`, `q`/`Esc`)
+- Context-aware footer hints showing available actions
+- Global `Shift+Tab` cycles Guardian profiles without opening the panel
+- `r` refresh and `c` clear grants work as global shortcuts inside the panel
+- Visual style matches existing weave-tui panels (no custom styling)
+
+## Context (from discovery)
+- Files/components involved:
+  - `tui_guardian.go` — main extension logic, panel drawer, event handlers
+  - `tui_guardian_test.go` — unit tests with mock UI, mock TUI API, mock bus
+- Related patterns found:
+  - `guardianPanelDrawer` implements `tui.PanelDrawer` with `Draw`, `Update`, `Handles`
+  - Current panel uses `TrayOnly` placement with static text lines
+  - `OnTerminalInput` in `RegisterTUI` handles raw keys (currently `ctrl+s`)
+  - `dialogMu` prevents concurrent dialogs
+  - Tests use `mockTUIAPI`, `mockUI`, `mockBus` from the test file
+- Dependencies identified:
+  - `weave-tui` panel APIs (`PanelConfig`, `PanelDrawer`, `TUIExtAPI`)
+  - Bubble Tea v2 (`tea.KeyPressMsg`)
+  - Ultraviolet for rendering (`uv.Screen`, `uv.Rectangle`)
+
+## Development Approach
+- **Testing approach**: Regular (code first, then tests)
+- Complete each task fully before moving to the next
+- Make small, focused changes
+- **CRITICAL: every task MUST include new/updated tests** for code changes in that task
+- **CRITICAL: all tests must pass before starting next task**
+- **CRITICAL: update this plan file when scope changes during implementation**
+- Run tests after each change
+- Maintain backward compatibility with existing events and commands
+
+## Testing Strategy
+- Unit tests for panel drawer state (cursor, navigation, scrolling)
+- Unit tests for `Shift+Tab` profile cycling via `OnTerminalInput`
+- Unit tests for panel placement change (`TrayOnly` → `AsOverlay`)
+- Unit tests for keyboard handling in panel (`Update`/`Handles`)
+- Update existing tests if behavior changes (e.g., panel visibility checks)
+
+## Progress Tracking
+- Mark completed items with `[x]` immediately when done
+- Add newly discovered tasks with ➕ prefix
+- Document issues/blockers with ⚠️ prefix
+- Update plan if implementation deviates from original scope
+- Keep plan in sync with actual work done
+
+## What Goes Where
+- **Implementation Steps** (`[ ]` checkboxes): tasks achievable within this repo
+- **Post-Completion**: manual or external checks only
+- **Checkbox placement**: Checkboxes belong only in Task sections
+
+## Implementation Steps
+
+### Task 1: Add panel drawer state and flat list model
+- [ ] Add `panelItem` struct and `panelCursor` fields to `guardianPanelDrawer`
+- [ ] Add `buildItems()` method that flattens profiles, grants, decisions into selectable items
+- [ ] Add `visibleItems()` helper that returns only selectable items with their display index
+- [ ] Add cursor bounds checking and wrap-around logic
+- [ ] Write tests for `buildItems()` with various guardian states (profiles, grants, decisions, empty)
+- [ ] Write tests for cursor navigation (move up, move down, wrap around)
+- [ ] Run tests — must pass before next task
+
+### Task 2: Implement arrow key navigation and footer hints
+- [ ] Handle `tea.KeyPressMsg` in `guardianPanelDrawer.Update` for `↑`, `↓`, `enter`, `q`, `esc`, `r`, `c`
+- [ ] Update `Handles` to return true for navigation keys, action keys, and close keys
+- [ ] Add `footerHint()` method that returns context-aware hint based on cursor item type
+- [ ] Ensure `Enter` on a profile publishes `GuardianProfileChangeTopic` and closes panel
+- [ ] Ensure `r` publishes snapshot request without closing panel
+- [ ] Ensure `c` publishes clear-grants request without closing panel
+- [ ] Write tests for `Update` with each key (navigation, selection, refresh, clear, close)
+- [ ] Write tests for `Handles` returning correct values per key
+- [ ] Write tests for `footerHint()` output per item type
+- [ ] Run tests — must pass before next task
+
+### Task 3: Change panel to modal overlay and add close support
+- [ ] Change `PanelConfig.Placement` from `TrayOnly` to `AsOverlay`
+- [ ] Add `Blocking: true` to `PanelConfig`
+- [ ] Add `HidePanel(guardianPanelID)` call on `q`/`Esc` in panel drawer
+- [ ] Verify `openGuardianPanel` still works via `Ctrl+S` and `/guardian` command
+- [ ] Remove or update tray-related logic (e.g., `refreshPanel` tray visibility check if needed)
+- [ ] Write tests verifying panel is registered with `AsOverlay` and `Blocking: true`
+- [ ] Write tests verifying `HidePanel` is called on `q`/`Esc`
+- [ ] Update existing tests if `TrayOnly` assertions exist
+- [ ] Run tests — must pass before next task
+
+### Task 4: Add Shift+Tab global profile cycling
+- [ ] Detect `shift+tab` key in `RegisterTUI` `OnTerminalInput` handler
+- [ ] Implement `cycleProfile()` on `TUIGuardian` that advances to next known profile
+- [ ] Publish `GuardianProfileChangeTopic` with previous and next profile
+- [ ] Show notification confirming profile change
+- [ ] Ensure `Shift+Tab` works only when panel is NOT open (or handle overlap gracefully)
+- [ ] Write tests for `cycleProfile()` with known profiles, wrapping, and custom profiles
+- [ ] Write tests for `OnTerminalInput` with `shift+tab` key event
+- [ ] Write tests confirming notification is shown on profile cycle
+- [ ] Run tests — must pass before next task
+
+### Task 5: Update panel rendering with cursor and hints
+- [ ] Update `guardianPanelDrawer.Draw` to render cursor indicator (`>`) on current item
+- [ ] Use existing weave-tui panel styling (match tray/auth selector patterns)
+- [ ] Render footer hint line at bottom of panel
+- [ ] Handle scrolling when items exceed panel height (keep cursor centered)
+- [ ] Ensure section headers ("Profiles:", "Session grants:", "Recent decisions:") are non-selectable and visually distinct
+- [ ] Write tests for `Draw` output verifying cursor position, section headers, and footer
+- [ ] Write tests for scroll offset calculation
+- [ ] Run tests — must pass before next task
+
+### Task 6: Verify acceptance criteria and final checks
+- [ ] Verify all requirements from Overview are implemented
+- [ ] Verify `Ctrl+S` still opens panel
+- [ ] Verify `/guardian` command still opens panel
+- [ ] Verify `Shift+Tab` cycles profiles when panel is closed
+- [ ] Verify `q`/`Esc` closes panel
+- [ ] Verify `Enter` selects profile and closes panel
+- [ ] Run full test suite (`go test ./...`)
+- [ ] Run linter (`golangci-lint run`) — all issues must be fixed
+- [ ] Verify test coverage meets project standard
+
+### Task 7: Update documentation
+- [ ] Update `README.md` with new panel behavior, keybindings, and Shift+Tab cycling
+- [ ] Update `CLAUDE.md` if new patterns discovered
+
+## Technical Details
+
+### Panel item model
+```go
+type panelItemKind int
+
+const (
+    itemProfile panelItemKind = iota
+    itemGrant
+    itemDecision
+)
+
+type panelItem struct {
+    kind  panelItemKind
+    label string
+    data  any // string for profile, sdk.GuardianGrant, sdk.GuardianDecision
+}
+```
+
+### Cursor state
+```go
+type guardianPanelDrawer struct {
+    guardian     *TUIGuardian
+    items        []panelItem
+    cursor       int // index into items
+    scrollOffset int // first visible item index
+}
+```
+
+### Footer hints
+- On profile: `↑↓ navigate · Enter select profile · q close`
+- On grant: `↑↓ navigate · q close`
+- On decision: `↑↓ navigate · q close`
+- Default: `↑↓ navigate · q close`
+
+### Profile cycling order
+Cycles through `profiles` slice: `ask` → `auto` → `yolo` → custom profiles → back to `ask`.
+
+## Post-Completion
+
+**Manual verification:**
+- Test panel rendering in actual TUI
+- Test Shift+Tab cycling with different profile sets
+- Test modal blocking behavior (editor should not receive input while panel is open)
+
+**External system updates:**
+- None — this is a self-contained extension change

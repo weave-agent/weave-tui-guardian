@@ -384,7 +384,8 @@ func (g *TUIGuardian) showPanel() {
 	api.ShowPanel(tui.PanelConfig{
 		ID:        guardianPanelID,
 		Title:     "Guardian",
-		Placement: tui.TrayOnly,
+		Placement: tui.AsOverlay,
+		Blocking:  true,
 		Width:     76,
 		Height:    18,
 	}, &guardianPanelDrawer{guardian: g})
@@ -583,7 +584,7 @@ func (d *guardianPanelDrawer) Update(msg tea.Msg) (tui.PanelDrawer, tea.Cmd) {
 			}
 		}
 	case "q", "esc":
-		return d, nil
+		d.guardian.hidePanel()
 	case "r":
 		d.guardian.publishSnapshotRequest()
 	case "c":

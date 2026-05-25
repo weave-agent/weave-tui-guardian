@@ -550,7 +550,8 @@ func TestTUIGuardianRegisterTUIShowsPanelOnOpenEventAndRequestsSnapshot(t *testi
 	panel, ok := api.panel()
 	require.True(t, ok)
 	assert.Equal(t, "Guardian", panel.config.Title)
-	assert.Equal(t, tui.TrayOnly, panel.config.Placement)
+	assert.Equal(t, tui.AsOverlay, panel.config.Placement)
+	assert.True(t, panel.config.Blocking)
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 	assert.Equal(t, 1, api.redrawCount())
 }
@@ -1192,7 +1193,11 @@ func TestGuardianPanelEnterIgnoresNonProfileItems(t *testing.T) {
 }
 
 func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
-	drawer := &guardianPanelDrawer{guardian: New()}
+	api := newMockTUIAPI()
+	guardian := New()
+	guardian.RegisterTUI(api)
+	guardian.showPanel()
+	drawer := &guardianPanelDrawer{guardian: guardian}
 	drawer.buildItems()
 
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
@@ -1206,10 +1211,13 @@ func TestGuardianPanelDrawerUpdateHandlesNavigationAndCloseKeys(t *testing.T) {
 	_, cmd = drawer.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	require.Nil(t, cmd)
 	assert.Equal(t, 0, drawer.panelCursor)
+	assert.False(t, api.PanelVisible(guardianPanelID))
 
+	guardian.showPanel()
 	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Nil(t, cmd)
 	assert.Equal(t, 0, drawer.panelCursor)
+	assert.False(t, api.PanelVisible(guardianPanelID))
 }
 
 func TestGuardianPanelRefreshAndClearGrantKeysPublishRequests(t *testing.T) {

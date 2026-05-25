@@ -79,15 +79,15 @@ Key changes:
 - [x] Run tests — must pass before next task
 
 ### Task 3: Change panel to modal overlay and add close support
-- [ ] Change `PanelConfig.Placement` from `TrayOnly` to `AsOverlay`
-- [ ] Add `Blocking: true` to `PanelConfig`
-- [ ] Add `HidePanel(guardianPanelID)` call on `q`/`Esc` in panel drawer
-- [ ] Verify `openGuardianPanel` still works via `Ctrl+S` and `/guardian` command
-- [ ] Remove or update tray-related logic (e.g., `refreshPanel` tray visibility check if needed)
-- [ ] Write tests verifying panel is registered with `AsOverlay` and `Blocking: true`
-- [ ] Write tests verifying `HidePanel` is called on `q`/`Esc`
-- [ ] Update existing tests if `TrayOnly` assertions exist
-- [ ] Run tests — must pass before next task
+- [x] Change `PanelConfig.Placement` from `TrayOnly` to `AsOverlay`
+- [x] Add `Blocking: true` to `PanelConfig`
+- [x] Add `HidePanel(guardianPanelID)` call on `q`/`Esc` in panel drawer
+- [x] Verify `openGuardianPanel` still works via `Ctrl+S` and `/guardian` command
+- [x] Remove or update tray-related logic (e.g., `refreshPanel` tray visibility check if needed)
+- [x] Write tests verifying panel is registered with `AsOverlay` and `Blocking: true`
+- [x] Write tests verifying `HidePanel` is called on `q`/`Esc`
+- [x] Update existing tests if `TrayOnly` assertions exist
+- [x] Run tests — must pass before next task
 
 ### Task 4: Add Shift+Tab global profile cycling
 - [ ] Detect `shift+tab` key in `RegisterTUI` `OnTerminalInput` handler

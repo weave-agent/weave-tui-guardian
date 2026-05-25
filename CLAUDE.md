@@ -4,5 +4,7 @@
 - `Register` owns status and keybinding setup; `RegisterWithBus` owns command and event wiring; `RegisterTUI` stores panel APIs.
 - Guardian approvals must use typed `guardian.approval.request` / `guardian.approval.resolution` payloads and preserve approval, decision, and request IDs.
 - Sandbox expansions must use typed `sandbox.expansion.request` / `sandbox.expansion.resolution` payloads and carry request IDs in `metadata.request_id`.
-- `Ctrl+S` opens the Guardian tray panel and must not revive `sandbox.cycle` or `sandbox.mode.change`.
+- `Ctrl+S` opens the Guardian modal overlay panel and must not revive `sandbox.cycle` or `sandbox.mode.change`.
+- `Shift+Tab` is handled globally in `RegisterTUI` to cycle Guardian profiles only while the Guardian panel is closed.
+- The Guardian panel drawer owns cursor navigation and handles `up`, `down`, `enter`, `q`, `esc`, `r`, and `c` keypresses.
 - Run `go test ./...` after changes.

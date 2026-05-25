@@ -1,6 +1,6 @@
 # tui-guardian
 
-`tui-guardian` is the Weave TUI safety surface for Guardian approvals and sandbox expansion requests. It replaces the old sandbox cycling UI with a Guardian-first status pill, approval dialogs, slash commands, and a tray panel.
+`tui-guardian` is the Weave TUI safety surface for Guardian approvals and sandbox expansion requests. It replaces the old sandbox cycling UI with a Guardian-first status pill, approval dialogs, slash commands, and a modal Guardian panel.
 
 ## Status
 
@@ -26,13 +26,15 @@ The status updates from `guardian.profile.change`, Guardian snapshots, `sandbox.
 - `/guardian grants` requests a fresh Guardian snapshot and shows cached session grants.
 - `/guardian clear-grants` clears cached Guardian grants and publishes a clear-grants request.
 
-## Keybinding
+## Keybindings
 
 `Ctrl+S` opens the Guardian panel. It does not publish `sandbox.cycle` or `sandbox.mode.change`.
 
+`Shift+Tab` cycles to the next known Guardian profile when the Guardian panel is closed. The cycle order follows the profiles from Guardian snapshots, falling back to `ask`, `auto`, and `yolo` when no snapshot profiles are known.
+
 ## Guardian Panel
 
-The Guardian panel shows:
+The Guardian panel opens as a blocking modal overlay and shows a flat, cursor-navigable list with:
 
 - current Guardian profile
 - current sandbox status
@@ -42,9 +44,13 @@ The Guardian panel shows:
 
 Panel keys:
 
-- `1` through `9`: select the profile at that index
+- `Up` / `Down`: move the cursor through profiles, session grants, and recent decisions
+- `Enter`: select the highlighted profile and close the panel
 - `r`: request a fresh Guardian snapshot
 - `c`: clear session grants
+- `q` / `Esc`: close the panel
+
+The footer updates with the actions available for the highlighted item.
 
 ## Dialogs
 

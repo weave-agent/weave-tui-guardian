@@ -122,8 +122,8 @@ Key changes:
 - [x] Verify test coverage meets project standard
 
 ### Task 7: Update documentation
-- [ ] Update `README.md` with new panel behavior, keybindings, and Shift+Tab cycling
-- [ ] Update `CLAUDE.md` if new patterns discovered
+- [x] Update `README.md` with new panel behavior, keybindings, and Shift+Tab cycling
+- [x] Update `CLAUDE.md` if new patterns discovered
 
 ## Technical Details
 

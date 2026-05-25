@@ -404,7 +404,122 @@ func (g *TUIGuardian) refreshPanel() {
 }
 
 type guardianPanelDrawer struct {
-	guardian *TUIGuardian
+	guardian     *TUIGuardian
+	items        []panelItem
+	panelCursor  int
+	scrollOffset int
+}
+
+type panelItemKind int
+
+const (
+	itemProfile panelItemKind = iota
+	itemGrant
+	itemDecision
+)
+
+type panelItem struct {
+	kind  panelItemKind
+	label string
+	data  any
+}
+
+type visiblePanelItem struct {
+	displayIndex int
+	item         panelItem
+}
+
+func (d *guardianPanelDrawer) buildItems() []panelItem {
+	if d.guardian == nil {
+		d.items = nil
+		d.panelCursor = 0
+
+		return nil
+	}
+
+	d.guardian.mu.RLock()
+	profiles := append([]string(nil), d.guardian.profiles...)
+	grants := append([]sdk.GuardianGrant(nil), d.guardian.grants...)
+	decisions := append([]sdk.GuardianDecision(nil), d.guardian.decisions...)
+	d.guardian.mu.RUnlock()
+
+	if len(profiles) == 0 {
+		profiles = []string{defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile}
+	}
+
+	items := make([]panelItem, 0, len(profiles)+len(grants)+len(decisions))
+	for _, profile := range profiles {
+		label := safeDisplay(profile)
+		if label == "" {
+			continue
+		}
+
+		items = append(items, panelItem{kind: itemProfile, label: label, data: label})
+	}
+
+	for _, grant := range grants {
+		items = append(items, panelItem{kind: itemGrant, label: grantLabel(grant), data: grant})
+	}
+
+	for _, decision := range decisions {
+		items = append(items, panelItem{kind: itemDecision, label: decisionLabel(decision), data: decision})
+	}
+
+	d.items = items
+	d.clampCursor()
+
+	return append([]panelItem(nil), items...)
+}
+
+func (d *guardianPanelDrawer) visibleItems() []visiblePanelItem {
+	if len(d.items) == 0 {
+		d.buildItems()
+	}
+
+	visible := make([]visiblePanelItem, 0, len(d.items))
+	for i, item := range d.items {
+		visible = append(visible, visiblePanelItem{displayIndex: i, item: item})
+	}
+
+	return visible
+}
+
+func (d *guardianPanelDrawer) clampCursor() {
+	if len(d.items) == 0 {
+		d.panelCursor = 0
+		d.scrollOffset = 0
+
+		return
+	}
+
+	if d.panelCursor < 0 {
+		d.panelCursor = 0
+	}
+	if d.panelCursor >= len(d.items) {
+		d.panelCursor = len(d.items) - 1
+	}
+	if d.scrollOffset < 0 {
+		d.scrollOffset = 0
+	}
+	if d.scrollOffset >= len(d.items) {
+		d.scrollOffset = len(d.items) - 1
+	}
+}
+
+func (d *guardianPanelDrawer) moveCursor(delta int) {
+	if len(d.items) == 0 {
+		d.buildItems()
+	}
+	if len(d.items) == 0 {
+		d.panelCursor = 0
+
+		return
+	}
+
+	d.panelCursor = (d.panelCursor + delta) % len(d.items)
+	if d.panelCursor < 0 {
+		d.panelCursor += len(d.items)
+	}
 }
 
 func (d *guardianPanelDrawer) Draw(scr uv.Screen, area uv.Rectangle) {

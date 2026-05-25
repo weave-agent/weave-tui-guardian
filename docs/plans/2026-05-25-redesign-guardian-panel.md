@@ -58,13 +58,13 @@ Key changes:
 ## Implementation Steps
 
 ### Task 1: Add panel drawer state and flat list model
-- [ ] Add `panelItem` struct and `panelCursor` fields to `guardianPanelDrawer`
-- [ ] Add `buildItems()` method that flattens profiles, grants, decisions into selectable items
-- [ ] Add `visibleItems()` helper that returns only selectable items with their display index
-- [ ] Add cursor bounds checking and wrap-around logic
-- [ ] Write tests for `buildItems()` with various guardian states (profiles, grants, decisions, empty)
-- [ ] Write tests for cursor navigation (move up, move down, wrap around)
-- [ ] Run tests — must pass before next task
+- [x] Add `panelItem` struct and `panelCursor` fields to `guardianPanelDrawer`
+- [x] Add `buildItems()` method that flattens profiles, grants, decisions into selectable items
+- [x] Add `visibleItems()` helper that returns only selectable items with their display index
+- [x] Add cursor bounds checking and wrap-around logic
+- [x] Write tests for `buildItems()` with various guardian states (profiles, grants, decisions, empty)
+- [x] Write tests for cursor navigation (move up, move down, wrap around)
+- [x] Run tests — must pass before next task
 
 ### Task 2: Implement arrow key navigation and footer hints
 - [ ] Handle `tea.KeyPressMsg` in `guardianPanelDrawer.Update` for `↑`, `↓`, `enter`, `q`, `esc`, `r`, `c`

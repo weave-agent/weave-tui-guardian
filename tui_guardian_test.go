@@ -895,6 +895,128 @@ func TestGuardianPanelStateUpdatesFromSnapshotStatusAndDecisions(t *testing.T) {
 	assert.Contains(t, lines, "block profile=team blocked by policy request=request-2")
 }
 
+func TestGuardianPanelDrawerBuildItemsFlattensGuardianState(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("team")
+	guardian.setProfiles(map[string]sdk.GuardianProfile{
+		"team": {Name: "team"},
+	})
+	guardian.setGrants([]sdk.GuardianGrant{
+		{
+			ID:    "grant-1",
+			Scope: sdk.GuardianGrantScopeSession,
+			Request: sdk.GuardianRequest{
+				ID:      "request-1",
+				Command: "go test ./...",
+			},
+		},
+	})
+	guardian.addDecision(sdk.GuardianDecision{
+		ID:        "decision-1",
+		RequestID: "request-2",
+		Action:    sdk.GuardianDecisionBlock,
+		Profile:   "team",
+		Reason:    "blocked by policy",
+	})
+	drawer := &guardianPanelDrawer{guardian: guardian}
+
+	items := drawer.buildItems()
+
+	require.Len(t, items, 6)
+	assert.Equal(t, []panelItemKind{
+		itemProfile,
+		itemProfile,
+		itemProfile,
+		itemProfile,
+		itemGrant,
+		itemDecision,
+	}, []panelItemKind{
+		items[0].kind,
+		items[1].kind,
+		items[2].kind,
+		items[3].kind,
+		items[4].kind,
+		items[5].kind,
+	})
+	assert.Equal(t, []string{"ask", "auto", "yolo", "team"}, []string{
+		items[0].label,
+		items[1].label,
+		items[2].label,
+		items[3].label,
+	})
+	assert.Equal(t, "grant-1 go test ./...", items[4].label)
+	assert.Equal(t, "block profile=team blocked by policy request=request-2", items[5].label)
+	assert.Equal(t, "team", items[3].data)
+	assert.IsType(t, sdk.GuardianGrant{}, items[4].data)
+	assert.IsType(t, sdk.GuardianDecision{}, items[5].data)
+}
+
+func TestGuardianPanelDrawerBuildItemsUsesDefaultProfilesWhenEmpty(t *testing.T) {
+	drawer := &guardianPanelDrawer{guardian: New()}
+
+	items := drawer.buildItems()
+
+	require.Len(t, items, 3)
+	assert.Equal(t, []string{"ask", "auto", "yolo"}, []string{items[0].label, items[1].label, items[2].label})
+	for _, item := range items {
+		assert.Equal(t, itemProfile, item.kind)
+	}
+}
+
+func TestGuardianPanelDrawerVisibleItemsReturnsSelectableDisplayIndexes(t *testing.T) {
+	guardian := New()
+	guardian.setProfiles(map[string]sdk.GuardianProfile{
+		"team": {Name: "team"},
+	})
+	guardian.setGrants([]sdk.GuardianGrant{{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession}})
+	drawer := &guardianPanelDrawer{guardian: guardian}
+
+	visible := drawer.visibleItems()
+
+	require.Len(t, visible, 5)
+	for i, item := range visible {
+		assert.Equal(t, i, item.displayIndex)
+	}
+	assert.Equal(t, itemProfile, visible[0].item.kind)
+	assert.Equal(t, itemGrant, visible[4].item.kind)
+}
+
+func TestGuardianPanelDrawerCursorNavigationWraps(t *testing.T) {
+	drawer := &guardianPanelDrawer{guardian: New()}
+	drawer.buildItems()
+
+	assert.Equal(t, 0, drawer.panelCursor)
+
+	drawer.moveCursor(1)
+	assert.Equal(t, 1, drawer.panelCursor)
+
+	drawer.moveCursor(1)
+	assert.Equal(t, 2, drawer.panelCursor)
+
+	drawer.moveCursor(1)
+	assert.Equal(t, 0, drawer.panelCursor)
+
+	drawer.moveCursor(-1)
+	assert.Equal(t, 2, drawer.panelCursor)
+}
+
+func TestGuardianPanelDrawerCursorClampsAfterItemsChange(t *testing.T) {
+	drawer := &guardianPanelDrawer{
+		guardian:     New(),
+		panelCursor:  99,
+		scrollOffset: 99,
+	}
+
+	drawer.buildItems()
+	assert.Equal(t, 2, drawer.panelCursor)
+	assert.Equal(t, 2, drawer.scrollOffset)
+
+	drawer.items = nil
+	drawer.clampCursor()
+	assert.Equal(t, 0, drawer.panelCursor)
+	assert.Equal(t, 0, drawer.scrollOffset)
+}
+
 func TestGuardianDecisionNotificationsForBlocksAndRepeatedDenials(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()

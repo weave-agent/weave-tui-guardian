@@ -13,7 +13,9 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 	tui "github.com/weave-agent/weave-tui"
 	"github.com/weave-agent/weave/sdk"
 )
@@ -176,6 +178,13 @@ func (g *TUIGuardian) RegisterTUI(api tui.TUIExtAPI) {
 
 		g.cycleProfile()
 	})
+
+	g.mu.RLock()
+	bus := g.bus
+	g.mu.RUnlock()
+	if bus != nil {
+		bus.Publish(sdk.NewEvent(sdk.SandboxStatusRequestTopic, nil))
+	}
 }
 
 // RegisterWithBus updates cached initial state from typed guardian and sandbox
@@ -324,6 +333,8 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 
 		return nil
 	})
+
+	bus.Publish(sdk.NewEvent(sdk.SandboxStatusRequestTopic, nil))
 }
 
 func (g *TUIGuardian) guardianCommandHandler(ui sdk.UI, bus sdk.Bus) func(string) error {
@@ -393,7 +404,7 @@ func (g *TUIGuardian) showPanel() {
 		Blocking:  true,
 		Width:     76,
 		Height:    18,
-	}, &guardianPanelDrawer{guardian: g})
+	}, &guardianPanelDrawer{guardian: g, theme: api.Theme()})
 	api.RequestRedraw()
 }
 
@@ -411,6 +422,7 @@ func (g *TUIGuardian) refreshPanel() {
 
 type guardianPanelDrawer struct {
 	guardian     *TUIGuardian
+	theme        sdk.ThemeInfo
 	scrollOffset int
 }
 
@@ -541,10 +553,12 @@ func (d *guardianPanelDrawer) footerHint() string {
 func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 	items := d.buildItems()
 
+	currentProfile := d.guardian.currentProfile()
+	currentSandbox := d.guardian.currentSandbox()
 	rows := []panelRenderRow{
 		{text: "Guardian", itemIndex: -1},
-		{text: "Profile: " + d.guardian.currentProfile(), itemIndex: -1},
-		{text: "Sandbox: " + d.guardian.currentSandbox(), itemIndex: -1},
+		{text: "Profile: " + d.warningText(currentProfile, currentProfile == yoloGuardianProfile), itemIndex: -1},
+		{text: "Sandbox: " + d.warningText(currentSandbox, currentSandbox == defaultSandboxState), itemIndex: -1},
 		{text: "", itemIndex: -1},
 	}
 
@@ -584,11 +598,19 @@ func (d *guardianPanelDrawer) itemLine(index int, item panelItem, cursor int) st
 	}
 
 	label := item.label
-	if item.kind == itemProfile && label == d.guardian.currentProfile() {
-		label = "* " + label
+	if item.kind == itemProfile {
+		if label == d.guardian.currentProfile() {
+			label = "* " + label
+		}
+
+		label = d.warningText(label, item.profile == yoloGuardianProfile)
 	}
 
 	return marker + " " + label
+}
+
+func (d *guardianPanelDrawer) warningText(value string, warning bool) string {
+	return warningStatusValue(value, warning, d.theme)
 }
 
 func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height int) {
@@ -659,7 +681,7 @@ func (d *guardianPanelDrawer) Draw(scr uv.Screen, area uv.Rectangle) {
 			break
 		}
 
-		uv.NewStyledString(truncate(rows[rowIndex].text, area.Dx())).Draw(scr, uv.Rect(area.Min.X, area.Min.Y+i, area.Dx(), 1))
+		uv.NewStyledString(truncateStyled(rows[rowIndex].text, area.Dx())).Draw(scr, uv.Rect(area.Min.X, area.Min.Y+i, area.Dx(), 1))
 	}
 
 	footerY := area.Min.Y + area.Dy() - 1
@@ -1258,6 +1280,10 @@ func skipEscapeSequence(value string, start int) int {
 	}
 }
 
+func truncateStyled(value string, maxWidth int) string {
+	return ansi.Truncate(value, maxWidth, "")
+}
+
 func truncate(value string, maxRunes int) string {
 	runes := []rune(value)
 	if len(runes) <= maxRunes {
@@ -1407,9 +1433,38 @@ func (g *TUIGuardian) currentSandbox() string {
 
 func (g *TUIGuardian) statusText() string {
 	g.mu.RLock()
-	defer g.mu.RUnlock()
+	profile := safeDisplay(g.status.profile)
+	sandbox := safeDisplay(g.status.sandbox)
+	api := g.api
+	g.mu.RUnlock()
 
-	return "G:" + safeDisplay(g.status.profile) + " | SB:" + safeDisplay(g.status.sandbox)
+	theme := sdk.ThemeInfo{}
+	if api != nil {
+		theme = api.Theme()
+	}
+
+	return statusLabel("Guardian:", theme) + warningStatusValue(profile, profile == yoloGuardianProfile, theme) +
+		statusLabel(" | Sandbox:", theme) + warningStatusValue(sandbox, sandbox == defaultSandboxState, theme)
+}
+
+func statusLabel(value string, theme sdk.ThemeInfo) string {
+	if theme.Muted == "" {
+		return value
+	}
+
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Muted)).Render(value)
+}
+
+func warningStatusValue(value string, warning bool, theme sdk.ThemeInfo) string {
+	if !warning {
+		return value
+	}
+
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(statusWarningColor(theme))).Render(value)
+}
+
+func statusWarningColor(theme sdk.ThemeInfo) string {
+	return theme.Warning
 }
 
 func (g *TUIGuardian) summaryText() string {

@@ -153,43 +153,28 @@ func (g *TUIGuardian) Name() string { return extensionName }
 func (g *TUIGuardian) Register(ui sdk.UI) {
 	ui.SetStatus(statusKey, g.statusText())
 	ui.RegisterKeybinding(sdk.Keybinding{
-		Name:        guardianPanelOpenTopic,
-		Keys:        []string{"ctrl+s"},
-		Description: "Open Guardian panel",
-	})
-	ui.RegisterKeybinding(sdk.Keybinding{
 		Name:        guardianProfileCycleKey,
 		Keys:        []string{"shift+tab"},
 		Description: "Cycle Guardian profile",
 	})
 }
 
-// RegisterTUI wires the Guardian panel into TUI-specific panel APIs.
+// RegisterTUI wires TUI-specific guardian input handling.
 func (g *TUIGuardian) RegisterTUI(api tui.TUIExtAPI) {
 	g.mu.Lock()
 	g.api = api
 	g.mu.Unlock()
 
 	api.OnTerminalInput(func(ev tui.KeyEvent) {
-		if isShiftTabEvent(ev) {
-			if api.PanelVisible(guardianPanelID) {
-				return
-			}
-
-			g.cycleProfile()
-
+		if !isShiftTabEvent(ev) {
 			return
 		}
 
-		if ev.String == "ctrl+s" {
-			g.mu.RLock()
-			bus := g.bus
-			g.mu.RUnlock()
-
-			if bus != nil {
-				g.openGuardianPanel(bus)
-			}
+		if api.PanelVisible(guardianPanelID) {
+			return
 		}
+
+		g.cycleProfile()
 	})
 }
 
@@ -812,15 +797,10 @@ func (g *TUIGuardian) isKnownProfile(profile string) bool {
 		return false
 	}
 
-	switch profile {
-	case defaultGuardianProfile, autoGuardianProfile, yoloGuardianProfile:
-		return true
-	}
-
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 
-	return slices.Contains(g.profiles, profile)
+	return slices.Contains(g.knownProfilesLocked(), profile)
 }
 
 func (g *TUIGuardian) addProfile(profile string) {
@@ -1339,8 +1319,8 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	names := make([]string, 0, len(profiles))
-	seen := make(map[string]bool, len(profiles))
+	names := make([]string, 0, len(profiles)+1)
+	seen := make(map[string]bool, len(profiles)+1)
 
 	for name := range profiles {
 		safeName := safeDisplay(name)
@@ -1348,6 +1328,11 @@ func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 			names = append(names, safeName)
 			seen[safeName] = true
 		}
+	}
+
+	current := safeDisplay(g.status.profile)
+	if current != "" && !seen[current] {
+		names = append(names, current)
 	}
 
 	sort.Strings(names)

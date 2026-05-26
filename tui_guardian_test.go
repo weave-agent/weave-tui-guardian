@@ -509,13 +509,10 @@ func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
 
 	New().Register(ui)
 
-	require.Len(t, ui.keybindings(), 2)
-	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
-	assert.Equal(t, []string{"ctrl+s"}, ui.keybindings()[0].Keys)
-	assert.Equal(t, "Open Guardian panel", ui.keybindings()[0].Description)
-	assert.Equal(t, guardianProfileCycleKey, ui.keybindings()[1].Name)
-	assert.Equal(t, []string{"shift+tab"}, ui.keybindings()[1].Keys)
-	assert.Equal(t, "Cycle Guardian profile", ui.keybindings()[1].Description)
+	require.Len(t, ui.keybindings(), 1)
+	assert.Equal(t, guardianProfileCycleKey, ui.keybindings()[0].Name)
+	assert.Equal(t, []string{"shift+tab"}, ui.keybindings()[0].Keys)
+	assert.Equal(t, "Cycle Guardian profile", ui.keybindings()[0].Description)
 }
 
 func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
@@ -533,16 +530,14 @@ func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
 	guardian.RegisterTUI(api)
 	guardian.RegisterWithBus(ui, bus)
 
-	require.Len(t, ui.keybindings(), 2)
-	assert.Equal(t, guardianPanelOpenTopic, ui.keybindings()[0].Name)
+	require.Len(t, ui.keybindings(), 1)
+	assert.Equal(t, guardianProfileCycleKey, ui.keybindings()[0].Name)
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxCycleTopic)
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxModeChangeTopic)
 
-	bus.Publish(sdk.NewEvent(ui.keybindings()[0].Name, nil))
+	api.sendKey(tui.KeyEvent{String: "shift+tab"})
 
-	_, ok := api.panel()
-	require.True(t, ok)
-	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
+	assert.Len(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic), 1)
 	assert.Empty(t, bus.publishedPayloads(legacySandboxCycleTopic))
 	assert.Empty(t, bus.publishedPayloads(legacySandboxModeChangeTopic))
 }
@@ -567,7 +562,7 @@ func TestTUIGuardianRegisterTUIShowsPanelOnOpenEventAndRequestsSnapshot(t *testi
 	assert.Equal(t, 1, api.redrawCount())
 }
 
-func TestTUIGuardianRegisterTUIOpensPanelOnCtrlS(t *testing.T) {
+func TestTUIGuardianRegisterTUIDoesNotOpenPanelOnCtrlS(t *testing.T) {
 	ui := newMockUI()
 	api := newMockTUIAPI()
 	bus := newMockBus()
@@ -578,10 +573,9 @@ func TestTUIGuardianRegisterTUIOpensPanelOnCtrlS(t *testing.T) {
 
 	api.sendKey(tui.KeyEvent{String: "ctrl+s"})
 
-	panel, ok := api.panel()
-	require.True(t, ok)
-	assert.Equal(t, "Guardian", panel.config.Title)
-	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
+	_, ok := api.panel()
+	assert.False(t, ok)
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic))
 }
 
 func TestTUIGuardianRegisterTUICyclesProfileOnShiftTab(t *testing.T) {
@@ -997,6 +991,35 @@ func TestCycleProfileAddsCurrentCustomProfileBeforeWrapping(t *testing.T) {
 	assert.Equal(t, "ask", change.CurrentProfile)
 }
 
+func TestCycleProfileRetainsSnapshotCurrentProfileWhenProfilesOmitIt(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "team",
+		Profiles: map[string]sdk.GuardianProfile{
+			"zeta": {Name: "zeta"},
+		},
+	}))
+
+	guardian.cycleProfile()
+	assert.Equal(t, "G:zeta | SB:off", ui.status())
+
+	guardian.cycleProfile()
+	assert.Equal(t, "G:ask | SB:off", ui.status())
+
+	guardian.cycleProfile()
+	assert.Equal(t, "G:auto | SB:off", ui.status())
+
+	guardian.cycleProfile()
+	assert.Equal(t, "G:yolo | SB:off", ui.status())
+
+	guardian.cycleProfile()
+	assert.Equal(t, "G:team | SB:off", ui.status())
+}
+
 func TestSandboxStatusEventUpdatesCompactStatus(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -1027,6 +1050,29 @@ func TestGuardianProfileCommandRequiresName(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "usage: /guardian profile <name>")
 	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+}
+
+func TestGuardianProfileCommandAcceptsSnapshotCurrentProfileWhenProfilesOmitIt(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "team",
+	}))
+	bus.Publish(sdk.NewEvent(sdk.GuardianProfileChangeTopic, sdk.GuardianProfileChange{
+		PreviousProfile: "team",
+		CurrentProfile:  "ask",
+	}))
+
+	require.NoError(t, ui.command()("profile team"))
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 2)
+	change, ok := payloads[1].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "ask", change.PreviousProfile)
+	assert.Equal(t, "team", change.CurrentProfile)
 }
 
 func TestGuardianGrantsCommandRequestsSnapshotAndShowsCachedGrants(t *testing.T) {

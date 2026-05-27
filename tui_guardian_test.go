@@ -523,6 +523,46 @@ func TestStatusTextColorsYoloAndSandboxOffWithThemeWarning(t *testing.T) {
 	assert.Equal(t, "Guardian:yolo | Sandbox:off", plainStatus(status))
 }
 
+func TestStatusTextOmitsOverlaysWhenNoneActive(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("auto")
+
+	assert.Equal(t, "Guardian:auto | Sandbox:off", plainStatus(guardian.statusText()))
+}
+
+func TestStatusTextIncludesOneActiveOverlay(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("auto")
+	guardian.setOverlays([]sdk.GuardianPolicyOverlay{
+		{ID: "plan-mode", Description: "temporary planning policy", Source: "planner"},
+	})
+
+	assert.Equal(t, "Guardian:auto + plan-mode | Sandbox:off", plainStatus(guardian.statusText()))
+}
+
+func TestStatusTextIncludesMultipleActiveOverlays(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("auto")
+	guardian.setOverlays([]sdk.GuardianPolicyOverlay{
+		{ID: "plan-mode"},
+		{ID: "safety-review"},
+	})
+
+	assert.Equal(t, "Guardian:auto + plan-mode + safety-review | Sandbox:off", plainStatus(guardian.statusText()))
+}
+
+func TestStatusTextUsesSanitizedOverlayLabels(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("auto")
+	guardian.setOverlays([]sdk.GuardianPolicyOverlay{
+		{ID: " plan\x1b[31m-mode\n"},
+		{Description: "\ttemporary\r\npolicy"},
+		{Source: "source\x00only"},
+	})
+
+	assert.Equal(t, "Guardian:auto + plan-mode + temporary policy + sourceonly | Sandbox:off", plainStatus(guardian.statusText()))
+}
+
 func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
 	ui := newMockUI()
 

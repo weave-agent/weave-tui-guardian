@@ -1465,6 +1465,7 @@ func (g *TUIGuardian) statusText() string {
 	g.mu.RLock()
 	profile := safeDisplay(g.status.profile)
 	sandbox := safeDisplay(g.status.sandbox)
+	overlays := append([]sdk.GuardianPolicyOverlay(nil), g.overlays...)
 	api := g.api
 	g.mu.RUnlock()
 
@@ -1474,7 +1475,34 @@ func (g *TUIGuardian) statusText() string {
 	}
 
 	return statusLabel("Guardian:", theme) + warningStatusValue(profile, profile == yoloGuardianProfile, theme) +
+		statusOverlayText(overlays) +
 		statusLabel(" | Sandbox:", theme) + warningStatusValue(sandbox, sandbox == defaultSandboxState, theme)
+}
+
+func statusOverlayText(overlays []sdk.GuardianPolicyOverlay) string {
+	labels := make([]string, 0, len(overlays))
+	for _, overlay := range overlays {
+		label := overlayStatusLabel(overlay)
+		if label != "" {
+			labels = append(labels, label)
+		}
+	}
+
+	if len(labels) == 0 {
+		return ""
+	}
+
+	return " + " + strings.Join(labels, " + ")
+}
+
+func overlayStatusLabel(overlay sdk.GuardianPolicyOverlay) string {
+	for _, value := range []string{overlay.ID, overlay.Description, overlay.Source} {
+		if label := safeDisplay(value); label != "" {
+			return label
+		}
+	}
+
+	return ""
 }
 
 func statusLabel(value string, theme sdk.ThemeInfo) string {

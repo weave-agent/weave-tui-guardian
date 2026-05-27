@@ -58,13 +58,13 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 2: Render overlays in compact status
-- [ ] update `statusText` to include active overlays separately from profile and sandbox state
-- [ ] use a compact format such as `Guardian:auto + plan-mode | Sandbox:on` for one overlay
-- [ ] use a compact count or joined labels when multiple overlays are active
-- [ ] keep existing warning styling for `yolo` profile and sandbox off state
-- [ ] write tests for status with no overlays, one overlay, and multiple overlays
-- [ ] write tests for escaped/control-character overlay labels
-- [ ] run `go test ./...` - must pass before next task
+- [x] update `statusText` to include active overlays separately from profile and sandbox state
+- [x] use a compact format such as `Guardian:auto + plan-mode | Sandbox:on` for one overlay
+- [x] use a compact count or joined labels when multiple overlays are active
+- [x] keep existing warning styling for `yolo` profile and sandbox off state
+- [x] write tests for status with no overlays, one overlay, and multiple overlays
+- [x] write tests for escaped/control-character overlay labels
+- [x] run `go test ./...` - must pass before next task
 
 ### Task 3: Render overlays in the Guardian panel
 - [ ] add an Active overlays section to the Guardian panel drawer

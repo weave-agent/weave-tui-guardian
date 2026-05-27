@@ -67,13 +67,13 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 3: Render overlays in the Guardian panel
-- [ ] add an Active overlays section to the Guardian panel drawer
-- [ ] show overlay ID and optional description/source when available
-- [ ] keep overlays visually separate from profiles and grants
-- [ ] ensure panel still renders cleanly when no overlays are active
-- [ ] write panel rendering tests for active overlays
-- [ ] write panel rendering tests for no-overlays state
-- [ ] run `go test ./...` - must pass before next task
+- [x] add an Active overlays section to the Guardian panel drawer
+- [x] show overlay ID and optional description/source when available
+- [x] keep overlays visually separate from profiles and grants
+- [x] ensure panel still renders cleanly when no overlays are active
+- [x] write panel rendering tests for active overlays
+- [x] write panel rendering tests for no-overlays state
+- [x] run `go test ./...` - must pass before next task
 
 ### Task 4: Keep overlays out of profile selection and cycling
 - [ ] verify `setProfiles` only receives snapshot profiles and does not merge overlays

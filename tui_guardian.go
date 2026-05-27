@@ -433,6 +433,7 @@ type panelItemKind int
 
 const (
 	itemProfile panelItemKind = iota
+	itemOverlay
 	itemGrant
 	itemDecision
 )
@@ -464,11 +465,21 @@ func (d *guardianPanelDrawer) panelItems() []panelItem {
 
 	d.guardian.mu.RLock()
 	profiles := d.guardian.knownProfilesLocked()
+	overlays := append([]sdk.GuardianPolicyOverlay(nil), d.guardian.overlays...)
 	grants := append([]sdk.GuardianGrant(nil), d.guardian.grants...)
 	decisions := append([]sdk.GuardianDecision(nil), d.guardian.decisions...)
 	d.guardian.mu.RUnlock()
 
-	items := make([]panelItem, 0, len(profiles)+len(grants)+len(decisions))
+	items := make([]panelItem, 0, len(profiles)+len(overlays)+len(grants)+len(decisions))
+	for _, overlay := range overlays {
+		label := overlayPanelLabel(overlay)
+		if label == "" {
+			continue
+		}
+
+		items = append(items, panelItem{kind: itemOverlay, label: label})
+	}
+
 	for _, profile := range profiles {
 		label := safeDisplay(profile)
 		if label == "" {
@@ -565,6 +576,10 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 		{text: "", itemIndex: -1},
 	}
 
+	if hasPanelItemKind(items, itemOverlay) {
+		rows = d.appendSection(rows, items, "Active overlays:", itemOverlay)
+		rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
+	}
 	rows = d.appendSection(rows, items, "Profiles:", itemProfile)
 	rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
 	rows = d.appendSection(rows, items, "Session grants:", itemGrant)
@@ -572,6 +587,16 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 	rows = d.appendSection(rows, items, "Recent decisions:", itemDecision)
 
 	return rows
+}
+
+func hasPanelItemKind(items []panelItem, kind panelItemKind) bool {
+	for _, item := range items {
+		if item.kind == kind {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (d *guardianPanelDrawer) appendSection(rows []panelRenderRow, items []panelItem, title string, kind panelItemKind) []panelRenderRow {
@@ -614,6 +639,26 @@ func (d *guardianPanelDrawer) itemLine(index int, item panelItem, cursor int) st
 
 func (d *guardianPanelDrawer) warningText(value string, warning bool) string {
 	return warningStatusValue(value, warning, d.theme)
+}
+
+func overlayPanelLabel(overlay sdk.GuardianPolicyOverlay) string {
+	label := overlayStatusLabel(overlay)
+	if label == "" {
+		return ""
+	}
+
+	parts := []string{label}
+	if overlay.Description != "" && overlay.Description != label {
+		parts = append(parts, "- "+overlay.Description)
+	}
+	if overlay.Source != "" {
+		parts = append(parts, "(source: "+overlay.Source+")")
+	}
+	if overlay.OverrideHardBlocks {
+		parts = append(parts, "(overrides hard blocks)")
+	}
+
+	return strings.Join(parts, " ")
 }
 
 func (d *guardianPanelDrawer) updateScrollOffset(rows []panelRenderRow, height int) {

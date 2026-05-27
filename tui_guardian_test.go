@@ -1326,6 +1326,14 @@ func TestGuardianPanelDrawerBuildItemsFlattensGuardianState(t *testing.T) {
 	guardian.setProfiles(map[string]sdk.GuardianProfile{
 		"team": {Name: "team"},
 	})
+	guardian.setOverlays([]sdk.GuardianPolicyOverlay{
+		{
+			ID:                 "plan-mode",
+			Source:             "extension",
+			Description:        "temporary planning rules",
+			OverrideHardBlocks: true,
+		},
+	})
 	guardian.setGrants([]sdk.GuardianGrant{
 		{
 			ID:    "grant-1",
@@ -1347,8 +1355,9 @@ func TestGuardianPanelDrawerBuildItemsFlattensGuardianState(t *testing.T) {
 
 	items := drawer.buildItems()
 
-	require.Len(t, items, 6)
+	require.Len(t, items, 7)
 	assert.Equal(t, []panelItemKind{
+		itemOverlay,
 		itemProfile,
 		itemProfile,
 		itemProfile,
@@ -1362,18 +1371,21 @@ func TestGuardianPanelDrawerBuildItemsFlattensGuardianState(t *testing.T) {
 		items[3].kind,
 		items[4].kind,
 		items[5].kind,
+		items[6].kind,
 	})
+	assert.Equal(t, "plan-mode - temporary planning rules (source: extension) (overrides hard blocks)", items[0].label)
 	assert.Equal(t, []string{"ask", "auto", "yolo", "team"}, []string{
-		items[0].label,
 		items[1].label,
 		items[2].label,
 		items[3].label,
+		items[4].label,
 	})
-	assert.Equal(t, "grant-1 go test ./...", items[4].label)
-	assert.Equal(t, "block profile=team blocked by policy request=request-2", items[5].label)
-	assert.Equal(t, "team", items[3].profile)
-	assert.Empty(t, items[4].profile)
+	assert.Equal(t, "grant-1 go test ./...", items[5].label)
+	assert.Equal(t, "block profile=team blocked by policy request=request-2", items[6].label)
+	assert.Empty(t, items[0].profile)
+	assert.Equal(t, "team", items[4].profile)
 	assert.Empty(t, items[5].profile)
+	assert.Empty(t, items[6].profile)
 }
 
 func TestGuardianPanelDrawerBuildItemsKeepsDefaultProfilesWithCustomOnlyState(t *testing.T) {
@@ -1875,6 +1887,46 @@ func TestGuardianPanelDrawerDrawsCursorHeadersAndFooter(t *testing.T) {
 	assert.Contains(t, rendered, "  * auto")
 	assert.Contains(t, rendered, "up/down navigate · q close")
 	assert.NotContains(t, rendered, "> Session grants:")
+}
+
+func TestGuardianPanelDrawerDrawsActiveOverlays(t *testing.T) {
+	guardian := New()
+	guardian.setProfile("auto")
+	guardian.setOverlays([]sdk.GuardianPolicyOverlay{
+		{
+			ID:          "plan-mode",
+			Source:      "extension",
+			Description: "temporary planning rules",
+		},
+		{
+			ID:                 "safety-review",
+			Source:             "review",
+			OverrideHardBlocks: true,
+		},
+	})
+	drawer := &guardianPanelDrawer{guardian: guardian}
+
+	rendered := renderedPanel(t, drawer, 80, 18)
+
+	assert.Contains(t, rendered, "Active overlays:")
+	assert.Contains(t, rendered, "plan-mode - temporary planning rules (source: extension)")
+	assert.Contains(t, rendered, "safety-review (source: review) (overrides hard blocks)")
+	assert.Contains(t, rendered, "Profiles:")
+	assert.Contains(t, rendered, "Session grants:")
+	assert.Contains(t, rendered, "Recent decisions:")
+}
+
+func TestGuardianPanelDrawerDrawsNoOverlaysState(t *testing.T) {
+	guardian := New()
+	drawer := &guardianPanelDrawer{guardian: guardian}
+
+	rendered := renderedPanel(t, drawer, 80, 18)
+
+	assert.NotContains(t, rendered, "Active overlays:")
+	assert.Contains(t, rendered, "Profiles:")
+	assert.Contains(t, rendered, "* ask")
+	assert.Contains(t, rendered, "Session grants:")
+	assert.Contains(t, rendered, "Recent decisions:")
 }
 
 func TestGuardianPanelDrawerDrawsWarningStatusWithThemeColor(t *testing.T) {

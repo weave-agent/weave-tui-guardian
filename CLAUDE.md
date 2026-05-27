@@ -11,5 +11,9 @@
 - Any user-controlled Guardian, grant, decision, sandbox, metadata, command, or profile text rendered in the TUI must pass through `safeDisplay()` or helpers that call it.
 - `TUIGuardian` stores `panelCursor`; new panel drawers rehydrate it so refreshes preserve the selected row.
 - `knownProfilesLocked()` is the canonical source for profile ordering: built-ins stay `ask`, `auto`, `yolo`, and custom/current profiles are sanitized, de-duplicated, and sorted after the defaults.
+- `GuardianSnapshot.Overlays` are cached with `setOverlays()` and rendered separately from profiles in status text, `/guardian` summaries, and the Guardian panel.
+- Overlay display text must be sanitized with `safeDisplay()`; compact labels prefer ID, then description, then source.
+- Overlay IDs must never be merged into `knownProfilesLocked()` or profile cycling unless they also arrive as real Guardian profiles.
+- Panel overlay rows are informational only; Enter should continue to act only on profile rows.
 - Run `go test ./...` after changes.
 - Run `golangci-lint run` before completing panel or workflow changes when available.

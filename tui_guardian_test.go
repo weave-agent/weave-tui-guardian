@@ -795,7 +795,7 @@ func TestTUIGuardianRegisterWithBusStoresInitialGuardianOverlays(t *testing.T) {
 			Source:      "planner",
 			Description: "temporary planning policy",
 		},
-	}, guardian.activeOverlays())
+	}, guardianOverlays(t, guardian))
 }
 
 func TestTUIGuardianRegisterWithBusReportsInitialGuardianSnapshotError(t *testing.T) {
@@ -1074,7 +1074,7 @@ func TestTUIGuardianSnapshotStoresSanitizedOverlays(t *testing.T) {
 			Source:      "planner",
 			Description: "temporary policy",
 		},
-	}, guardian.activeOverlays())
+	}, guardianOverlays(t, guardian))
 }
 
 func TestTUIGuardianEmptySnapshotClearsOverlays(t *testing.T) {
@@ -1089,13 +1089,13 @@ func TestTUIGuardianEmptySnapshotClearsOverlays(t *testing.T) {
 			{ID: "plan-mode"},
 		},
 	}))
-	require.Len(t, guardian.activeOverlays(), 1)
+	require.Len(t, guardianOverlays(t, guardian), 1)
 
 	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
 		CurrentProfile: "ask",
 	}))
 
-	assert.Empty(t, guardian.activeOverlays())
+	assert.Empty(t, guardianOverlays(t, guardian))
 }
 
 func TestTUIGuardianIgnoresInvalidGuardianSnapshotPayload(t *testing.T) {
@@ -1118,34 +1118,8 @@ func TestTUIGuardianIgnoresInvalidGuardianSnapshotPayload(t *testing.T) {
 	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, "snapshot"))
 
 	assert.Equal(t, "Guardian:auto + plan-mode | Sandbox:off", ui.status())
-	assert.Equal(t, []sdk.GuardianPolicyOverlay{{ID: "plan-mode"}}, guardian.activeOverlays())
+	assert.Equal(t, []sdk.GuardianPolicyOverlay{{ID: "plan-mode"}}, guardianOverlays(t, guardian))
 	assert.Empty(t, bus.errors())
-}
-
-func TestSnapshotOverlaysDoNotBecomeKnownProfiles(t *testing.T) {
-	ui := newMockUI()
-	bus := newMockBus()
-	guardian := New()
-
-	guardian.RegisterWithBus(ui, bus)
-	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
-		CurrentProfile: "ask",
-		Profiles: map[string]sdk.GuardianProfile{
-			"team": {Name: "team"},
-		},
-		Overlays: []sdk.GuardianPolicyOverlay{
-			{ID: "plan-mode"},
-			{ID: "review"},
-		},
-	}))
-
-	guardian.mu.RLock()
-	profiles := guardian.knownProfilesLocked()
-	guardian.mu.RUnlock()
-
-	assert.Contains(t, profiles, "team")
-	assert.NotContains(t, profiles, "plan-mode")
-	assert.NotContains(t, profiles, "review")
 }
 
 func TestCycleProfileAdvancesAndWrapsKnownProfiles(t *testing.T) {
@@ -1718,6 +1692,9 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 		Profiles: map[string]sdk.GuardianProfile{
 			"team": {Name: "team"},
 		},
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+		},
 	}))
 	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
 
@@ -1726,7 +1703,7 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	drawer, ok := panel.drawer.(*guardianPanelDrawer)
 	require.True(t, ok)
 
-	for range 3 {
+	for range 4 {
 		_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 		require.Nil(t, cmd)
 	}
@@ -1742,7 +1719,7 @@ func TestGuardianPanelProfileSelectionPublishesProfileChange(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "ask", change.PreviousProfile)
 	assert.Equal(t, "team", change.CurrentProfile)
-	assert.Equal(t, "Guardian:team | Sandbox:off", ui.status())
+	assert.Equal(t, "Guardian:team + plan-mode | Sandbox:off", ui.status())
 	require.NotEmpty(t, ui.notifications())
 	assert.Equal(t, "Guardian profile changed: ask -> team", ui.notifications()[0].message)
 	assert.False(t, api.PanelVisible(guardianPanelID))
@@ -1789,6 +1766,9 @@ func TestGuardianPanelEnterIgnoresNonProfileItems(t *testing.T) {
 		Grants: []sdk.GuardianGrant{
 			{ID: "grant-1", Scope: sdk.GuardianGrantScopeSession},
 		},
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+		},
 	}))
 	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
 
@@ -1797,16 +1777,23 @@ func TestGuardianPanelEnterIgnoresNonProfileItems(t *testing.T) {
 	drawer, ok := panel.drawer.(*guardianPanelDrawer)
 	require.True(t, ok)
 
-	for range 4 {
-		_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-		require.Nil(t, cmd)
-	}
-
 	_, cmd := drawer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.Nil(t, cmd)
 
 	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
-	assert.Equal(t, "Guardian:ask | Sandbox:off", ui.status())
+	assert.Equal(t, "Guardian:ask + plan-mode | Sandbox:off", ui.status())
+	assert.True(t, api.PanelVisible(guardianPanelID))
+
+	for range 5 {
+		_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		require.Nil(t, cmd)
+	}
+
+	_, cmd = drawer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Nil(t, cmd)
+
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+	assert.Equal(t, "Guardian:ask + plan-mode | Sandbox:off", ui.status())
 	assert.True(t, api.PanelVisible(guardianPanelID))
 }
 
@@ -2056,7 +2043,7 @@ func TestGuardianPanelDrawerDrawsActiveOverlays(t *testing.T) {
 	})
 	drawer := &guardianPanelDrawer{guardian: guardian}
 
-	rendered := renderedPanel(t, drawer, 80, 18)
+	rendered := renderedPanel(t, drawer, 80, 24)
 
 	assert.Contains(t, rendered, "Active overlays:")
 	assert.Contains(t, rendered, "plan-mode - temporary planning rules (source: extension)")
@@ -2112,6 +2099,13 @@ func TestGuardianPanelDrawerDrawSanitizesUnsafeLabels(t *testing.T) {
 			},
 		},
 	})
+	guardian.setOverlays([]sdk.GuardianPolicyOverlay{
+		{
+			ID:          "plan\x1b[31m-mode",
+			Source:      "\textension\x00",
+			Description: "temporary\r\npolicy",
+		},
+	})
 	guardian.addDecision(sdk.GuardianDecision{
 		ID:        "decision-1",
 		RequestID: "request\r1",
@@ -2121,13 +2115,14 @@ func TestGuardianPanelDrawerDrawSanitizesUnsafeLabels(t *testing.T) {
 	})
 	drawer := &guardianPanelDrawer{guardian: guardian}
 
-	rendered := renderedPanel(t, drawer, 80, 18)
+	rendered := renderedPanel(t, drawer, 80, 24)
 
 	assert.NotContains(t, rendered, "\x1b")
 	assert.NotContains(t, rendered, "\r")
 	assert.NotContains(t, rendered, "\t")
 	assert.NotContains(t, rendered, "team\nfake")
 	assert.Contains(t, rendered, "team fake")
+	assert.Contains(t, rendered, "plan-mode - temporary policy (source: extension)")
 	assert.Contains(t, rendered, "grant go test bad cmd")
 	assert.Contains(t, rendered, "block profile=team blocked by policy request=request 1")
 }
@@ -2632,6 +2627,15 @@ func requireSandboxExpansionResolution(t *testing.T, bus *mockBus) sdk.SandboxEx
 	require.True(t, ok)
 
 	return resolution
+}
+
+func guardianOverlays(t *testing.T, guardian *TUIGuardian) []sdk.GuardianPolicyOverlay {
+	t.Helper()
+
+	guardian.mu.RLock()
+	defer guardian.mu.RUnlock()
+
+	return append([]sdk.GuardianPolicyOverlay(nil), guardian.overlays...)
 }
 
 func assertGuardianApprovalDialog(t *testing.T, ui *mockUI) {

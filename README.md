@@ -7,28 +7,29 @@
 The extension adds a compact status entry:
 
 ```text
-G:<profile> | SB:<on/off/degraded>
+Guardian:<profile> | Sandbox:<on/off/degraded>
 ```
 
 Examples:
 
 ```text
-G:ask | SB:off
-G:auto | SB:on
+Guardian:ask | Sandbox:off
+Guardian:auto | Sandbox:on
+Guardian:auto + plan-mode | Sandbox:on
 ```
 
-The status updates from `guardian.profile.change`, Guardian snapshots, `sandbox.status`, and sandbox registration events.
+The status updates from `guardian.profile.change`, Guardian snapshots, `sandbox.status`, and sandbox registration events. When Guardian snapshots include active policy overlays, the compact status appends sanitized overlay labels after the active profile.
 
 ## Commands
 
-- `/guardian` opens the Guardian panel and shows a summary notification.
-- `/guardian profile <name>` requests a Guardian profile change. Built-in profiles are `ask`, `auto`, and `yolo`; custom profile names from Guardian snapshots are also shown in the panel.
+- `/guardian` opens the Guardian panel and shows a summary notification, including active overlays or `overlays none`.
+- `/guardian profile <name>` requests a Guardian profile change. Built-in profiles are `ask`, `auto`, and `yolo`; custom profile names from Guardian snapshots are also shown in the panel. Overlay IDs are only accepted when they are also present as real Guardian profiles.
 - `/guardian grants` requests a fresh Guardian snapshot and shows cached session grants.
 - `/guardian clear-grants` clears cached Guardian grants and publishes a clear-grants request.
 
 ## Keybindings
 
-`Shift+Tab` cycles to the next known Guardian profile. The cycle order is `ask`, `auto`, `yolo`, then known custom profiles sorted by name. Custom profiles come from Guardian snapshots, profile change events, and the current profile when it is not already known.
+`Shift+Tab` cycles to the next known Guardian profile. The cycle order is `ask`, `auto`, `yolo`, then known custom profiles sorted by name. Custom profiles come from Guardian snapshots, profile change events, and the current profile when it is not already known. Active overlay IDs are displayed separately and are not included in the profile cycle.
 
 ## Guardian Panel
 
@@ -36,6 +37,7 @@ The Guardian panel opens as a blocking modal overlay and shows a flat, cursor-na
 
 - current Guardian profile
 - current sandbox status
+- active policy overlays, when present
 - available profiles
 - cached session grants
 - recent Guardian decisions
@@ -43,7 +45,7 @@ The Guardian panel opens as a blocking modal overlay and shows a flat, cursor-na
 Panel keys:
 
 - `Up` / `Down`: move the cursor through profiles, session grants, and recent decisions
-- `Enter`: when a profile row is highlighted, publish a Guardian profile change and close the panel; grants and decisions are informational rows
+- `Enter`: when a profile row is highlighted, publish a Guardian profile change and close the panel; overlays, grants, and decisions are informational rows
 - `r`: request a fresh Guardian snapshot
 - `c`: clear session grants
 - `q` / `Esc`: close the panel

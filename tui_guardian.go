@@ -578,7 +578,16 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 		{text: "", itemIndex: -1},
 	}
 
-	if hasPanelItemKind(items, itemOverlay) {
+	hasOverlays := false
+
+	for _, item := range items {
+		if item.kind == itemOverlay {
+			hasOverlays = true
+			break
+		}
+	}
+
+	if hasOverlays {
 		rows = d.appendSection(rows, items, "Active overlays:", itemOverlay)
 		rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
 	}
@@ -590,16 +599,6 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 	rows = d.appendSection(rows, items, "Recent decisions:", itemDecision)
 
 	return rows
-}
-
-func hasPanelItemKind(items []panelItem, kind panelItemKind) bool {
-	for _, item := range items {
-		if item.kind == kind {
-			return true
-		}
-	}
-
-	return false
 }
 
 func (d *guardianPanelDrawer) appendSection(rows []panelRenderRow, items []panelItem, title string, kind panelItemKind) []panelRenderRow {
@@ -1504,13 +1503,6 @@ func (g *TUIGuardian) currentSandbox() string {
 	return g.status.sandbox
 }
 
-func (g *TUIGuardian) activeOverlays() []sdk.GuardianPolicyOverlay {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-
-	return append([]sdk.GuardianPolicyOverlay(nil), g.overlays...)
-}
-
 func (g *TUIGuardian) statusText() string {
 	g.mu.RLock()
 	profile := safeDisplay(g.status.profile)
@@ -1530,6 +1522,15 @@ func (g *TUIGuardian) statusText() string {
 }
 
 func statusOverlayText(overlays []sdk.GuardianPolicyOverlay) string {
+	labels := overlayLabels(overlays)
+	if len(labels) == 0 {
+		return ""
+	}
+
+	return " + " + strings.Join(labels, " + ")
+}
+
+func overlayLabels(overlays []sdk.GuardianPolicyOverlay) []string {
 	labels := make([]string, 0, len(overlays))
 	for _, overlay := range overlays {
 		label := overlayStatusLabel(overlay)
@@ -1538,11 +1539,7 @@ func statusOverlayText(overlays []sdk.GuardianPolicyOverlay) string {
 		}
 	}
 
-	if len(labels) == 0 {
-		return ""
-	}
-
-	return " + " + strings.Join(labels, " + ")
+	return labels
 }
 
 func overlayStatusLabel(overlay sdk.GuardianPolicyOverlay) string {
@@ -1579,29 +1576,18 @@ func (g *TUIGuardian) summaryText() string {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 
+	overlaySummary := "none"
+	if labels := overlayLabels(g.overlays); len(labels) > 0 {
+		overlaySummary = strings.Join(labels, ", ")
+	}
+
 	return fmt.Sprintf(
 		"Guardian %s; sandbox %s; overlays %s; %d session grant(s)",
 		safeDisplay(g.status.profile),
 		safeDisplay(g.status.sandbox),
-		summaryOverlayText(g.overlays),
+		overlaySummary,
 		len(g.grants),
 	)
-}
-
-func summaryOverlayText(overlays []sdk.GuardianPolicyOverlay) string {
-	labels := make([]string, 0, len(overlays))
-	for _, overlay := range overlays {
-		label := overlayStatusLabel(overlay)
-		if label != "" {
-			labels = append(labels, label)
-		}
-	}
-
-	if len(labels) == 0 {
-		return "none"
-	}
-
-	return strings.Join(labels, ", ")
 }
 
 func (g *TUIGuardian) grantsText() string {

@@ -879,6 +879,10 @@ func TestGuardianCommandOpensPanelRequestsSnapshotAndShowsSummary(t *testing.T) 
 				},
 			},
 		},
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+			{Description: "temporary policy"},
+		},
 	}))
 
 	require.NoError(t, ui.command()(""))
@@ -888,7 +892,24 @@ func TestGuardianCommandOpensPanelRequestsSnapshotAndShowsSummary(t *testing.T) 
 	assert.Empty(t, bus.publishedPayloads(guardianPanelOpenTopic))
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianSnapshotRequestTopic), 1)
 	require.NotEmpty(t, ui.notifications())
-	assert.Equal(t, "Guardian auto; sandbox off; 1 session grant(s)", ui.notifications()[0].message)
+	assert.Equal(t, "Guardian auto; sandbox off; overlays plan-mode, temporary policy; 1 session grant(s)", ui.notifications()[0].message)
+}
+
+func TestGuardianCommandSummaryShowsNoOverlays(t *testing.T) {
+	ui := newMockUI()
+	api := newMockTUIAPI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterTUI(api)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "auto",
+	}))
+
+	require.NoError(t, ui.command()(""))
+
+	require.NotEmpty(t, ui.notifications())
+	assert.Equal(t, "Guardian auto; sandbox off; overlays none; 0 session grant(s)", ui.notifications()[0].message)
 }
 
 func TestGuardianProfileCommandPublishesProfileChange(t *testing.T) {

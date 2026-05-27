@@ -84,11 +84,11 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 5: Update summary/commands for overlay visibility
-- [ ] update `/guardian` summary text to mention active overlay count or names
-- [ ] ensure `/guardian grants` behavior remains unchanged
-- [ ] consider whether the panel open action should request a fresh snapshot for overlays; keep current snapshot request behavior if sufficient
-- [ ] write tests for summary text with and without overlays
-- [ ] run `go test ./...` - must pass before next task
+- [x] update `/guardian` summary text to mention active overlay count or names
+- [x] ensure `/guardian grants` behavior remains unchanged
+- [x] consider whether the panel open action should request a fresh snapshot for overlays; keep current snapshot request behavior if sufficient
+- [x] write tests for summary text with and without overlays
+- [x] run `go test ./...` - must pass before next task
 
 ### Task 6: Verify acceptance criteria
 - [ ] verify active overlays are visible in status and panel

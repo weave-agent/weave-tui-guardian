@@ -1575,11 +1575,28 @@ func (g *TUIGuardian) summaryText() string {
 	defer g.mu.RUnlock()
 
 	return fmt.Sprintf(
-		"Guardian %s; sandbox %s; %d session grant(s)",
+		"Guardian %s; sandbox %s; overlays %s; %d session grant(s)",
 		safeDisplay(g.status.profile),
 		safeDisplay(g.status.sandbox),
+		summaryOverlayText(g.overlays),
 		len(g.grants),
 	)
+}
+
+func summaryOverlayText(overlays []sdk.GuardianPolicyOverlay) string {
+	labels := make([]string, 0, len(overlays))
+	for _, overlay := range overlays {
+		label := overlayStatusLabel(overlay)
+		if label != "" {
+			labels = append(labels, label)
+		}
+	}
+
+	if len(labels) == 0 {
+		return "none"
+	}
+
+	return strings.Join(labels, ", ")
 }
 
 func (g *TUIGuardian) grantsText() string {

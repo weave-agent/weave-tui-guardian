@@ -91,12 +91,12 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 6: Verify acceptance criteria
-- [ ] verify active overlays are visible in status and panel
-- [ ] verify overlays do not appear in profile list or profile cycle
-- [ ] verify profile changes do not clear overlays unless snapshot says they are gone
-- [ ] verify malformed snapshot payloads are ignored as before
-- [ ] run `go test ./...`
-- [ ] run repository linter if configured
+- [x] verify active overlays are visible in status and panel
+- [x] verify overlays do not appear in profile list or profile cycle
+- [x] verify profile changes do not clear overlays unless snapshot says they are gone
+- [x] verify malformed snapshot payloads are ignored as before
+- [x] run `go test ./...`
+- [x] run repository linter if configured
 
 ## Technical Details
 - UI state should store overlays as SDK payloads or a small display model derived from them.

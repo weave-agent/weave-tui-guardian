@@ -512,6 +512,7 @@ func TestTUIGuardianRegisterSetsInitialStatus(t *testing.T) {
 func TestStatusTextColorsYoloAndSandboxOffWithThemeWarning(t *testing.T) {
 	guardian := New()
 	guardian.setProfile("yolo")
+
 	api := newMockTUIAPI()
 	api.theme = sdk.ThemeInfo{Muted: "240", Warning: "220"}
 	guardian.RegisterTUI(api)
@@ -570,7 +571,7 @@ func TestTUIGuardianRegisterAddsGuardianKeybinding(t *testing.T) {
 
 	require.Len(t, ui.keybindings(), 1)
 	assert.Equal(t, guardianProfileCycleKey, ui.keybindings()[0].Name)
-	assert.Equal(t, []string{"shift+tab"}, ui.keybindings()[0].Keys)
+	assert.Equal(t, []string{guardianProfileCycleKeybind}, ui.keybindings()[0].Keys)
 	assert.Equal(t, "Cycle Guardian profile", ui.keybindings()[0].Description)
 }
 
@@ -594,7 +595,7 @@ func TestTUIGuardianDoesNotRegisterLegacySandboxCycleBehavior(t *testing.T) {
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxCycleTopic)
 	assert.NotContains(t, bus.handlerTopics(), legacySandboxModeChangeTopic)
 
-	api.sendKey(tui.KeyEvent{String: "shift+tab"})
+	api.sendKey(tui.KeyEvent{String: guardianProfileCycleKeybind})
 
 	assert.Len(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic), 1)
 	assert.Empty(t, bus.publishedPayloads(legacySandboxCycleTopic))
@@ -647,7 +648,7 @@ func TestTUIGuardianRegisterTUICyclesProfileOnShiftTab(t *testing.T) {
 	guardian.RegisterTUI(api)
 	guardian.RegisterWithBus(ui, bus)
 
-	api.sendKey(tui.KeyEvent{String: "shift+tab"})
+	api.sendKey(tui.KeyEvent{String: guardianProfileCycleKeybind})
 
 	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
 	require.Len(t, payloads, 1)
@@ -668,7 +669,7 @@ func TestTUIGuardianRegisterTUIIgnoresShiftTabBeforeBusRegistration(t *testing.T
 	guardian.Register(ui)
 	guardian.RegisterTUI(api)
 
-	api.sendKey(tui.KeyEvent{String: "shift+tab"})
+	api.sendKey(tui.KeyEvent{String: guardianProfileCycleKeybind})
 
 	assert.Equal(t, "Guardian:ask | Sandbox:off", ui.status())
 	assert.Equal(t, "ask", guardian.currentProfile())
@@ -684,7 +685,7 @@ func TestTUIGuardianRegisterTUIIgnoresShiftTabWhenPanelOpen(t *testing.T) {
 	guardian.RegisterWithBus(ui, bus)
 	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
 
-	api.sendKey(tui.KeyEvent{String: "shift+tab"})
+	api.sendKey(tui.KeyEvent{String: guardianProfileCycleKeybind})
 
 	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
 	assert.True(t, api.PanelVisible(guardianPanelID))
@@ -1097,6 +1098,30 @@ func TestTUIGuardianEmptySnapshotClearsOverlays(t *testing.T) {
 	assert.Empty(t, guardian.activeOverlays())
 }
 
+func TestTUIGuardianIgnoresInvalidGuardianSnapshotPayload(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "auto",
+		Profiles: map[string]sdk.GuardianProfile{
+			"auto": {Name: "auto"},
+		},
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+		},
+	}))
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, "snapshot"))
+
+	assert.Equal(t, "Guardian:auto + plan-mode | Sandbox:off", ui.status())
+	assert.Equal(t, []sdk.GuardianPolicyOverlay{{ID: "plan-mode"}}, guardian.activeOverlays())
+	assert.Empty(t, bus.errors())
+}
+
 func TestSnapshotOverlaysDoNotBecomeKnownProfiles(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -1293,6 +1318,7 @@ func TestCycleProfileSkipsOverlayIDs(t *testing.T) {
 
 	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
 	require.Len(t, payloads, 2)
+
 	for _, payload := range payloads {
 		change, ok := payload.(sdk.GuardianProfileChange)
 		require.True(t, ok)

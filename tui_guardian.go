@@ -32,10 +32,11 @@ const (
 	guardianCommand = "guardian"
 	guardianPanelID = "guardian"
 
-	guardianPanelOpenTopic  = "guardian.panel.open"
-	guardianProfileCycleKey = "guardian.profile.cycle"
-	maxRecentDecisions      = 8
-	snapshotTimeout         = time.Second
+	guardianPanelOpenTopic      = "guardian.panel.open"
+	guardianProfileCycleKey     = "guardian.profile.cycle"
+	guardianProfileCycleKeybind = "shift+tab"
+	maxRecentDecisions          = 8
+	snapshotTimeout             = time.Second
 
 	approvalAllowOnceOption       = "Allow once"
 	approvalAllowSessionOption    = "Allow similar for session"
@@ -157,7 +158,7 @@ func (g *TUIGuardian) Register(ui sdk.UI) {
 	ui.SetStatus(statusKey, g.statusText())
 	ui.RegisterKeybinding(sdk.Keybinding{
 		Name:        guardianProfileCycleKey,
-		Keys:        []string{"shift+tab"},
+		Keys:        []string{guardianProfileCycleKeybind},
 		Description: "Cycle Guardian profile",
 	})
 }
@@ -183,6 +184,7 @@ func (g *TUIGuardian) RegisterTUI(api tui.TUIExtAPI) {
 	g.mu.RLock()
 	bus := g.bus
 	g.mu.RUnlock()
+
 	if bus != nil {
 		bus.Publish(sdk.NewEvent(sdk.SandboxStatusRequestTopic, nil))
 	}
@@ -580,6 +582,7 @@ func (d *guardianPanelDrawer) renderRows() []panelRenderRow {
 		rows = d.appendSection(rows, items, "Active overlays:", itemOverlay)
 		rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
 	}
+
 	rows = d.appendSection(rows, items, "Profiles:", itemProfile)
 	rows = append(rows, panelRenderRow{text: "", itemIndex: -1})
 	rows = d.appendSection(rows, items, "Session grants:", itemGrant)
@@ -651,9 +654,11 @@ func overlayPanelLabel(overlay sdk.GuardianPolicyOverlay) string {
 	if overlay.Description != "" && overlay.Description != label {
 		parts = append(parts, "- "+overlay.Description)
 	}
+
 	if overlay.Source != "" {
 		parts = append(parts, "(source: "+overlay.Source+")")
 	}
+
 	if overlay.OverrideHardBlocks {
 		parts = append(parts, "(overrides hard blocks)")
 	}
@@ -1705,7 +1710,7 @@ func (g *TUIGuardian) hidePanel() {
 }
 
 func isShiftTabEvent(ev tui.KeyEvent) bool {
-	return ev.String == "shift+tab" || (ev.Code == '\t' && tea.KeyMod(ev.Mod).Contains(tea.ModShift))
+	return ev.String == guardianProfileCycleKeybind || (ev.Code == '\t' && tea.KeyMod(ev.Mod).Contains(tea.ModShift))
 }
 
 func grantLabel(grant sdk.GuardianGrant) string {

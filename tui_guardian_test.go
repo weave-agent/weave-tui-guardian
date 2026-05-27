@@ -728,6 +728,35 @@ func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *tes
 	assert.Equal(t, "Guardian:auto | Sandbox:on", ui.status())
 }
 
+func TestTUIGuardianRegisterWithBusStoresInitialGuardianOverlays(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianRegisteredTopic, &mockGuardian{
+		snapshot: sdk.GuardianSnapshot{
+			CurrentProfile: "auto",
+			Overlays: []sdk.GuardianPolicyOverlay{
+				{
+					ID:          "plan-mode",
+					Source:      "planner",
+					Description: "temporary planning policy",
+				},
+			},
+		},
+	}))
+
+	assert.Equal(t, []sdk.GuardianPolicyOverlay{
+		{
+			ID:          "plan-mode",
+			Source:      "planner",
+			Description: "temporary planning policy",
+		},
+	}, guardian.activeOverlays())
+}
+
 func TestTUIGuardianRegisterWithBusReportsInitialGuardianSnapshotError(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -913,6 +942,53 @@ func TestGuardianProfileCommandAcceptsSnapshotProfile(t *testing.T) {
 	change, ok := payloads[0].(sdk.GuardianProfileChange)
 	require.True(t, ok)
 	assert.Equal(t, "team", change.CurrentProfile)
+}
+
+func TestTUIGuardianSnapshotStoresSanitizedOverlays(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{
+				ID:          " plan\x1b[31m-mode\n",
+				Source:      "\tplanner\x00",
+				Description: "temporary\r\npolicy",
+			},
+		},
+	}))
+
+	assert.Equal(t, []sdk.GuardianPolicyOverlay{
+		{
+			ID:          "plan-mode",
+			Source:      "planner",
+			Description: "temporary policy",
+		},
+	}, guardian.activeOverlays())
+}
+
+func TestTUIGuardianEmptySnapshotClearsOverlays(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+		},
+	}))
+	require.Len(t, guardian.activeOverlays(), 1)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+	}))
+
+	assert.Empty(t, guardian.activeOverlays())
 }
 
 func TestCycleProfileAdvancesAndWrapsKnownProfiles(t *testing.T) {

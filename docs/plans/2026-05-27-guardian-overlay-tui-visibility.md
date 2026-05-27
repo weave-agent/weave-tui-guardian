@@ -49,13 +49,13 @@
 ## Implementation Steps
 
 ### Task 1: Store active overlays from Guardian snapshots
-- [ ] add overlay state to `TUIGuardian` without changing profile state semantics
-- [ ] update `GuardianRegisteredTopic` snapshot handling to store `snapshot.Overlays`
-- [ ] update `GuardianSnapshotTopic` handling to store `snapshot.Overlays`
-- [ ] sanitize overlay IDs/descriptions/sources before display
-- [ ] write tests that snapshot overlays update TUI state
-- [ ] write tests that empty snapshots clear overlay state
-- [ ] run `go test ./...` - must pass before next task
+- [x] add overlay state to `TUIGuardian` without changing profile state semantics
+- [x] update `GuardianRegisteredTopic` snapshot handling to store `snapshot.Overlays`
+- [x] update `GuardianSnapshotTopic` handling to store `snapshot.Overlays`
+- [x] sanitize overlay IDs/descriptions/sources before display
+- [x] write tests that snapshot overlays update TUI state
+- [x] write tests that empty snapshots clear overlay state
+- [x] run `go test ./...` - must pass before next task
 
 ### Task 2: Render overlays in compact status
 - [ ] update `statusText` to include active overlays separately from profile and sandbox state

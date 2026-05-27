@@ -70,6 +70,7 @@ type TUIGuardian struct {
 	bus                       sdk.Bus
 	status                    guardianStatus
 	grants                    []sdk.GuardianGrant
+	overlays                  []sdk.GuardianPolicyOverlay
 	profiles                  []string
 	decisions                 []sdk.GuardianDecision
 	panelCursor               int
@@ -229,6 +230,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		g.setProfile(snapshot.CurrentProfile)
 		g.setProfiles(snapshot.Profiles)
 		g.setGrants(snapshot.Grants)
+		g.setOverlays(snapshot.Overlays)
 		ui.SetStatus(statusKey, g.statusText())
 		g.refreshPanel()
 
@@ -244,6 +246,7 @@ func (g *TUIGuardian) RegisterWithBus(ui sdk.UI, bus sdk.Bus) {
 		g.setProfile(snapshot.CurrentProfile)
 		g.setProfiles(snapshot.Profiles)
 		g.setGrants(snapshot.Grants)
+		g.setOverlays(snapshot.Overlays)
 		ui.SetStatus(statusKey, g.statusText())
 		g.refreshPanel()
 
@@ -1341,6 +1344,26 @@ func (g *TUIGuardian) setGrants(grants []sdk.GuardianGrant) {
 	g.grants = append([]sdk.GuardianGrant(nil), grants...)
 }
 
+func (g *TUIGuardian) setOverlays(overlays []sdk.GuardianPolicyOverlay) {
+	safeOverlays := make([]sdk.GuardianPolicyOverlay, 0, len(overlays))
+	for _, overlay := range overlays {
+		safeOverlays = append(safeOverlays, sanitizedOverlay(overlay))
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.overlays = safeOverlays
+}
+
+func sanitizedOverlay(overlay sdk.GuardianPolicyOverlay) sdk.GuardianPolicyOverlay {
+	overlay.ID = safeDisplay(overlay.ID)
+	overlay.Description = safeDisplay(overlay.Description)
+	overlay.Source = safeDisplay(overlay.Source)
+
+	return overlay
+}
+
 func (g *TUIGuardian) setProfiles(profiles map[string]sdk.GuardianProfile) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -1429,6 +1452,13 @@ func (g *TUIGuardian) currentSandbox() string {
 	defer g.mu.RUnlock()
 
 	return g.status.sandbox
+}
+
+func (g *TUIGuardian) activeOverlays() []sdk.GuardianPolicyOverlay {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	return append([]sdk.GuardianPolicyOverlay(nil), g.overlays...)
 }
 
 func (g *TUIGuardian) statusText() string {

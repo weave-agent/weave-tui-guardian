@@ -76,12 +76,12 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 4: Keep overlays out of profile selection and cycling
-- [ ] verify `setProfiles` only receives snapshot profiles and does not merge overlays
-- [ ] ensure `knownProfilesLocked` and `cycleProfile` never include overlay IDs
-- [ ] ensure `/guardian profile <name>` does not accept overlay IDs unless also present as real profiles
-- [ ] write tests that overlay IDs do not appear in profile cycle list
-- [ ] write tests that profile command rejects overlay-only IDs
-- [ ] run `go test ./...` - must pass before next task
+- [x] verify `setProfiles` only receives snapshot profiles and does not merge overlays
+- [x] ensure `knownProfilesLocked` and `cycleProfile` never include overlay IDs
+- [x] ensure `/guardian profile <name>` does not accept overlay IDs unless also present as real profiles
+- [x] write tests that overlay IDs do not appear in profile cycle list
+- [x] write tests that profile command rejects overlay-only IDs
+- [x] run `go test ./...` - must pass before next task
 
 ### Task 5: Update summary/commands for overlay visibility
 - [ ] update `/guardian` summary text to mention active overlay count or names

@@ -984,6 +984,51 @@ func TestGuardianProfileCommandAcceptsSnapshotProfile(t *testing.T) {
 	assert.Equal(t, "team", change.CurrentProfile)
 }
 
+func TestGuardianProfileCommandRejectsOverlayOnlyID(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+		},
+	}))
+
+	err := ui.command()("profile plan-mode")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown guardian profile: plan-mode")
+	assert.Empty(t, bus.publishedPayloads(sdk.GuardianProfileChangeTopic))
+	assert.Equal(t, "Guardian:ask + plan-mode | Sandbox:off", ui.status())
+}
+
+func TestGuardianProfileCommandAcceptsOverlayIDWhenAlsoRealProfile(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Profiles: map[string]sdk.GuardianProfile{
+			"plan-mode": {Name: "plan-mode"},
+		},
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+		},
+	}))
+
+	require.NoError(t, ui.command()("profile plan-mode"))
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 1)
+	change, ok := payloads[0].(sdk.GuardianProfileChange)
+	require.True(t, ok)
+	assert.Equal(t, "plan-mode", change.CurrentProfile)
+}
+
 func TestTUIGuardianSnapshotStoresSanitizedOverlays(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
@@ -1029,6 +1074,32 @@ func TestTUIGuardianEmptySnapshotClearsOverlays(t *testing.T) {
 	}))
 
 	assert.Empty(t, guardian.activeOverlays())
+}
+
+func TestSnapshotOverlaysDoNotBecomeKnownProfiles(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "ask",
+		Profiles: map[string]sdk.GuardianProfile{
+			"team": {Name: "team"},
+		},
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+			{ID: "review"},
+		},
+	}))
+
+	guardian.mu.RLock()
+	profiles := guardian.knownProfilesLocked()
+	guardian.mu.RUnlock()
+
+	assert.Contains(t, profiles, "team")
+	assert.NotContains(t, profiles, "plan-mode")
+	assert.NotContains(t, profiles, "review")
 }
 
 func TestCycleProfileAdvancesAndWrapsKnownProfiles(t *testing.T) {
@@ -1174,6 +1245,38 @@ func TestCycleProfileRetainsSnapshotCurrentProfileWhenProfilesOmitIt(t *testing.
 
 	guardian.cycleProfile()
 	assert.Equal(t, "Guardian:team | Sandbox:off", ui.status())
+}
+
+func TestCycleProfileSkipsOverlayIDs(t *testing.T) {
+	ui := newMockUI()
+	bus := newMockBus()
+	guardian := New()
+
+	guardian.Register(ui)
+	guardian.RegisterWithBus(ui, bus)
+	bus.Publish(sdk.NewEvent(sdk.GuardianSnapshotTopic, sdk.GuardianSnapshot{
+		CurrentProfile: "yolo",
+		Profiles: map[string]sdk.GuardianProfile{
+			"team": {Name: "team"},
+		},
+		Overlays: []sdk.GuardianPolicyOverlay{
+			{ID: "plan-mode"},
+		},
+	}))
+
+	guardian.cycleProfile()
+	assert.Equal(t, "Guardian:team + plan-mode | Sandbox:off", ui.status())
+
+	guardian.cycleProfile()
+	assert.Equal(t, "Guardian:ask + plan-mode | Sandbox:off", ui.status())
+
+	payloads := bus.publishedPayloads(sdk.GuardianProfileChangeTopic)
+	require.Len(t, payloads, 2)
+	for _, payload := range payloads {
+		change, ok := payload.(sdk.GuardianProfileChange)
+		require.True(t, ok)
+		assert.NotEqual(t, "plan-mode", change.CurrentProfile)
+	}
 }
 
 func TestSandboxStatusEventUpdatesCompactStatus(t *testing.T) {

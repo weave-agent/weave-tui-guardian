@@ -1112,7 +1112,7 @@ func guardianProfileRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileR
 	case sdk.GuardianActionNetwork:
 		options = networkGuardianRuleScopeOptions(req)
 	case sdk.GuardianActionRead, sdk.GuardianActionWrite, sdk.GuardianActionDelete:
-		if req.Path != "" {
+		if req.Path != "" || req.WorkingDir != "" {
 			options = fileGuardianRuleScopeOptions(req)
 		}
 	default:
@@ -1308,13 +1308,17 @@ func formatGuardianApprovalTitle(approval sdk.GuardianApproval) string {
 
 func formatGuardianProfileRuleScopeTitle(approval sdk.GuardianApproval, profile string) string {
 	req := approval.Request
+
 	lines := []string{
 		"Guardian: choose profile rule breadth",
 		"",
 		"Profile: " + safeDisplay(nonEmpty(profile, defaultGuardianProfile)),
 		"Action: " + safeDisplay(nonEmpty(string(req.Action), string(sdk.GuardianActionUnknown))),
-		"Target: " + guardianApprovalTarget(req),
+		"Target: " + guardianProfileRuleScopeTarget(req),
 		"Rule intent: " + approvalAllowProfileOption,
+	}
+	if origin := guardianProfileRuleScopeOrigin(req); origin != "" {
+		lines = append(lines, "Origin: "+origin)
 	}
 
 	return strings.Join(lines, "\n")
@@ -1354,6 +1358,42 @@ func guardianApprovalTarget(req sdk.GuardianRequest) string {
 	default:
 		return safeDisplay(req.ID)
 	}
+}
+
+func guardianProfileRuleScopeTarget(req sdk.GuardianRequest) string {
+	switch req.Action {
+	case sdk.GuardianActionRead, sdk.GuardianActionWrite, sdk.GuardianActionDelete:
+		if target := safeDisplay(req.Path); target != "" {
+			return target
+		}
+
+		if target := safeDisplay(req.WorkingDir); target != "" {
+			return target
+		}
+	case sdk.GuardianActionNetwork:
+		if target := guardianRequestHost(req); target != "" {
+			return target
+		}
+	case sdk.GuardianActionExec:
+		if target := truncate(safeDisplay(req.Command), 120); target != "" {
+			return target
+		}
+	case sdk.GuardianActionUnknown:
+	}
+
+	return guardianApprovalTarget(req)
+}
+
+func guardianProfileRuleScopeOrigin(req sdk.GuardianRequest) string {
+	switch req.Action {
+	case sdk.GuardianActionRead, sdk.GuardianActionWrite, sdk.GuardianActionDelete, sdk.GuardianActionNetwork:
+		if origin := truncate(safeDisplay(req.Command), 120); origin != "" && origin != guardianProfileRuleScopeTarget(req) {
+			return origin
+		}
+	case sdk.GuardianActionExec, sdk.GuardianActionUnknown:
+	}
+
+	return ""
 }
 
 func sandboxExpansionKind(req sdk.SandboxExpansionRequest) string {

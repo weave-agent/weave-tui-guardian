@@ -2332,8 +2332,11 @@ func TestGuardianProfileRuleScopeOptionsForFileRequest(t *testing.T) {
 				Action:     sdk.GuardianActionWrite,
 				WorkingDir: "/repo",
 			},
-			labels: []string{ruleScopeActionTypeOption},
-			scopes: []sdk.GuardianProfileRuleScope{sdk.GuardianProfileRuleScopeActionType},
+			labels: []string{ruleScopeProjectOption, ruleScopeActionTypeOption},
+			scopes: []sdk.GuardianProfileRuleScope{
+				sdk.GuardianProfileRuleScopeProject,
+				sdk.GuardianProfileRuleScopeActionType,
+			},
 		},
 		{
 			name: "unsafe path sanitizes to empty",
@@ -2693,7 +2696,7 @@ func TestTUIGuardianPublishesFileProfileRuleScopeGuardianApprovalResolution(t *t
 
 	request := guardianApprovalRequest()
 	request.Approval.Request.Action = sdk.GuardianActionWrite
-	request.Approval.Request.Command = ""
+	request.Approval.Request.Command = "python build.py"
 	request.Approval.Request.Path = "/repo/internal/app/config.json"
 	request.Approval.Request.WorkingDir = "/repo"
 
@@ -2710,6 +2713,10 @@ func TestTUIGuardianPublishesFileProfileRuleScopeGuardianApprovalResolution(t *t
 		ruleScopeProjectOption,
 		ruleScopeActionTypeOption,
 	}, ui.selectedItemsAt(1))
+	title := ui.selectedTitleAt(1)
+	assert.Contains(t, title, "Action: write")
+	assert.Contains(t, title, "Target: /repo/internal/app/config.json")
+	assert.Contains(t, title, "Origin: python build.py")
 }
 
 func TestTUIGuardianPublishesNetworkProfileRuleScopeGuardianApprovalResolution(t *testing.T) {
@@ -2720,7 +2727,7 @@ func TestTUIGuardianPublishesNetworkProfileRuleScopeGuardianApprovalResolution(t
 
 	request := guardianApprovalRequest()
 	request.Approval.Request.Action = sdk.GuardianActionNetwork
-	request.Approval.Request.Command = ""
+	request.Approval.Request.Command = "curl https://api.example.com/v1"
 	request.Approval.Request.Path = ""
 	request.Approval.Request.WorkingDir = ""
 	request.Approval.Request.Metadata = map[string]any{"url": "https://api.example.com/v1"}
@@ -2736,6 +2743,10 @@ func TestTUIGuardianPublishesNetworkProfileRuleScopeGuardianApprovalResolution(t
 		ruleScopeNetworkHostOption,
 		ruleScopeActionTypeOption,
 	}, ui.selectedItemsAt(1))
+	title := ui.selectedTitleAt(1)
+	assert.Contains(t, title, "Action: network")
+	assert.Contains(t, title, "Target: api.example.com")
+	assert.Contains(t, title, "Origin: curl https://api.example.com/v1")
 }
 
 func TestTUIGuardianPublishesFallbackProfileRuleScopeGuardianApprovalResolution(t *testing.T) {

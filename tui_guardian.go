@@ -1106,13 +1106,22 @@ var actionTypeGuardianRuleScopeOption = guardianProfileRuleScopeOption{
 func guardianProfileRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
 	var options []guardianProfileRuleScopeOption
 
-	switch {
-	case req.Command != "":
+	switch req.Action {
+	case sdk.GuardianActionExec:
 		options = commandGuardianRuleScopeOptions(req)
-	case req.Action == sdk.GuardianActionNetwork:
+	case sdk.GuardianActionNetwork:
 		options = networkGuardianRuleScopeOptions(req)
-	case req.Path != "":
-		options = fileGuardianRuleScopeOptions(req)
+	case sdk.GuardianActionRead, sdk.GuardianActionWrite, sdk.GuardianActionDelete:
+		if req.Path != "" {
+			options = fileGuardianRuleScopeOptions(req)
+		}
+	default:
+		switch {
+		case req.Command != "":
+			options = commandGuardianRuleScopeOptions(req)
+		case req.Path != "":
+			options = fileGuardianRuleScopeOptions(req)
+		}
 	}
 
 	if len(options) == 0 {

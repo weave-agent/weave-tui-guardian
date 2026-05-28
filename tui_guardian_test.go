@@ -2286,6 +2286,28 @@ func TestGuardianProfileRuleScopeOptionsForFileRequest(t *testing.T) {
 			},
 		},
 		{
+			name: "file action with originating command",
+			req: sdk.GuardianRequest{
+				ID:         "request-1",
+				Action:     sdk.GuardianActionWrite,
+				Command:    "python build.py",
+				Path:       "/repo/internal/app/config.json",
+				WorkingDir: "/repo",
+			},
+			labels: []string{
+				ruleScopeExactFileOption,
+				ruleScopeDirectoryOption,
+				ruleScopeProjectOption,
+				ruleScopeActionTypeOption,
+			},
+			scopes: []sdk.GuardianProfileRuleScope{
+				sdk.GuardianProfileRuleScopeExactFile,
+				sdk.GuardianProfileRuleScopeDirectory,
+				sdk.GuardianProfileRuleScopeProject,
+				sdk.GuardianProfileRuleScopeActionType,
+			},
+		},
+		{
 			name: "path only",
 			req: sdk.GuardianRequest{
 				ID:     "request-1",
@@ -2412,6 +2434,19 @@ func TestGuardianProfileRuleScopeOptionsForNetworkRequest(t *testing.T) {
 			req: sdk.GuardianRequest{
 				ID:     "request-1",
 				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"host": "api.example.com:443",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "network action with originating command",
+			req: sdk.GuardianRequest{
+				ID:      "request-1",
+				Action:  sdk.GuardianActionNetwork,
+				Command: "curl https://api.example.com/v1",
 				Metadata: map[string]any{
 					"host": "api.example.com:443",
 				},

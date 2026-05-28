@@ -8,7 +8,7 @@ require (
 	github.com/charmbracelet/ultraviolet v0.0.0-20260422141423-a0f1f21775f7
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/stretchr/testify v1.11.1
-	github.com/weave-agent/weave v0.0.13
+	github.com/weave-agent/weave v0.0.14
 	github.com/weave-agent/weave-tui v0.0.2
 )
 

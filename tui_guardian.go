@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -44,6 +47,14 @@ const (
 	approvalDenyOption            = "Deny"
 	approvalResolutionReasonAllow = "approved from guardian dialog"
 	approvalResolutionReasonDeny  = "denied from guardian dialog"
+	ruleScopeExactFileOption      = "This exact file"
+	ruleScopeDirectoryOption      = "Files in this directory"
+	ruleScopeProjectOption        = "Files under this project"
+	ruleScopeExactCommandOption   = "This exact command"
+	ruleScopeCommandPrefixOption  = "Commands with this prefix"
+	ruleScopeCommandFamilyOption  = "This command family in this directory"
+	ruleScopeNetworkHostOption    = "This network host"
+	ruleScopeActionTypeOption     = "Any action of this type"
 
 	expansionAllowOnceOption       = "Allow once"
 	expansionAllowSessionOption    = "Allow for session"
@@ -1053,6 +1064,147 @@ func approvalOptionLabel(scope sdk.GuardianGrantScope) string {
 	default:
 		return ""
 	}
+}
+
+type guardianProfileRuleScopeOption struct {
+	label string
+	scope sdk.GuardianProfileRuleScope
+}
+
+func guardianProfileRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
+	var options []guardianProfileRuleScopeOption
+
+	switch {
+	case req.Command != "":
+		options = commandGuardianRuleScopeOptions(req)
+	case req.Action == sdk.GuardianActionNetwork:
+		options = networkGuardianRuleScopeOptions(req)
+	case req.Path != "":
+		options = fileGuardianRuleScopeOptions(req)
+	}
+
+	if len(options) == 0 {
+		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption()}
+	}
+
+	return options
+}
+
+func fileGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
+	options := make([]guardianProfileRuleScopeOption, 0, 4)
+	path := safeDisplay(req.Path)
+	workingDir := safeDisplay(req.WorkingDir)
+
+	if path != "" {
+		options = append(options, guardianProfileRuleScopeOption{
+			label: ruleScopeExactFileOption,
+			scope: sdk.GuardianProfileRuleScopeExactFile,
+		})
+
+		if dir := filepath.Dir(path); dir != "." && dir != "" {
+			options = append(options, guardianProfileRuleScopeOption{
+				label: ruleScopeDirectoryOption,
+				scope: sdk.GuardianProfileRuleScopeDirectory,
+			})
+		}
+	}
+
+	if workingDir != "" {
+		options = append(options, guardianProfileRuleScopeOption{
+			label: ruleScopeProjectOption,
+			scope: sdk.GuardianProfileRuleScopeProject,
+		})
+	}
+
+	options = append(options, actionTypeGuardianRuleScopeOption())
+
+	return options
+}
+
+func commandGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
+	command := safeDisplay(req.Command)
+	if command == "" {
+		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption()}
+	}
+
+	options := []guardianProfileRuleScopeOption{
+		{
+			label: ruleScopeExactCommandOption,
+			scope: sdk.GuardianProfileRuleScopeExactCommand,
+		},
+		{
+			label: ruleScopeCommandPrefixOption,
+			scope: sdk.GuardianProfileRuleScopeCommandPrefix,
+		},
+	}
+
+	if safeDisplay(req.WorkingDir) != "" {
+		options = append(options, guardianProfileRuleScopeOption{
+			label: ruleScopeCommandFamilyOption,
+			scope: sdk.GuardianProfileRuleScopeCommandFamily,
+		})
+	}
+
+	options = append(options, actionTypeGuardianRuleScopeOption())
+
+	return options
+}
+
+func networkGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
+	host := guardianRequestHost(req)
+	if host == "" {
+		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption()}
+	}
+
+	return []guardianProfileRuleScopeOption{
+		{
+			label: ruleScopeNetworkHostOption,
+			scope: sdk.GuardianProfileRuleScopeNetworkHost,
+		},
+		actionTypeGuardianRuleScopeOption(),
+	}
+}
+
+func actionTypeGuardianRuleScopeOption() guardianProfileRuleScopeOption {
+	return guardianProfileRuleScopeOption{
+		label: ruleScopeActionTypeOption,
+		scope: sdk.GuardianProfileRuleScopeActionType,
+	}
+}
+
+func guardianRequestHost(req sdk.GuardianRequest) string {
+	for _, value := range []string{
+		req.Path,
+		metadataString(req.Metadata, "host", "hostname", "domain", "url", "uri", "target"),
+	} {
+		if host := hostFromGuardianRequestValue(value); host != "" {
+			return host
+		}
+	}
+
+	return ""
+}
+
+func hostFromGuardianRequestValue(value string) string {
+	value = safeDisplay(value)
+	if value == "" {
+		return ""
+	}
+
+	if parsed, err := url.Parse(value); err == nil && parsed.Host != "" {
+		value = parsed.Host
+	}
+
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		value = host
+	}
+
+	value = strings.Trim(value, "[]")
+	if value == "" || strings.ContainsAny(value, `/\`) {
+		return ""
+	}
+
+	return value
 }
 
 func allowedSandboxExpansionResolution(scope string) sdk.SandboxExpansionResolution {

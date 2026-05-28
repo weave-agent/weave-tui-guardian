@@ -2208,6 +2208,81 @@ func TestSandboxStatusLabel(t *testing.T) {
 	assert.Equal(t, "off", sandboxStatusLabel(sdk.SandboxStatus{}))
 }
 
+func TestGuardianProfileRuleScopeOptionsForFileRequest(t *testing.T) {
+	options := guardianProfileRuleScopeOptions(sdk.GuardianRequest{
+		ID:         "request-1",
+		Action:     sdk.GuardianActionWrite,
+		Path:       "/repo/internal/app/config.json",
+		WorkingDir: "/repo",
+	})
+
+	assert.Equal(t, []string{
+		ruleScopeExactFileOption,
+		ruleScopeDirectoryOption,
+		ruleScopeProjectOption,
+		ruleScopeActionTypeOption,
+	}, guardianProfileRuleScopeOptionLabels(options))
+	assert.Equal(t, []sdk.GuardianProfileRuleScope{
+		sdk.GuardianProfileRuleScopeExactFile,
+		sdk.GuardianProfileRuleScopeDirectory,
+		sdk.GuardianProfileRuleScopeProject,
+		sdk.GuardianProfileRuleScopeActionType,
+	}, guardianProfileRuleScopeOptionScopes(options))
+}
+
+func TestGuardianProfileRuleScopeOptionsForCommandRequest(t *testing.T) {
+	options := guardianProfileRuleScopeOptions(sdk.GuardianRequest{
+		ID:         "request-1",
+		Action:     sdk.GuardianActionExec,
+		Command:    "go test ./...",
+		WorkingDir: "/repo",
+	})
+
+	assert.Equal(t, []string{
+		ruleScopeExactCommandOption,
+		ruleScopeCommandPrefixOption,
+		ruleScopeCommandFamilyOption,
+		ruleScopeActionTypeOption,
+	}, guardianProfileRuleScopeOptionLabels(options))
+	assert.Equal(t, []sdk.GuardianProfileRuleScope{
+		sdk.GuardianProfileRuleScopeExactCommand,
+		sdk.GuardianProfileRuleScopeCommandPrefix,
+		sdk.GuardianProfileRuleScopeCommandFamily,
+		sdk.GuardianProfileRuleScopeActionType,
+	}, guardianProfileRuleScopeOptionScopes(options))
+}
+
+func TestGuardianProfileRuleScopeOptionsForNetworkRequest(t *testing.T) {
+	options := guardianProfileRuleScopeOptions(sdk.GuardianRequest{
+		ID:     "request-1",
+		Action: sdk.GuardianActionNetwork,
+		Metadata: map[string]any{
+			"host": "api.example.com:443",
+		},
+	})
+
+	assert.Equal(t, []string{
+		ruleScopeNetworkHostOption,
+		ruleScopeActionTypeOption,
+	}, guardianProfileRuleScopeOptionLabels(options))
+	assert.Equal(t, []sdk.GuardianProfileRuleScope{
+		sdk.GuardianProfileRuleScopeNetworkHost,
+		sdk.GuardianProfileRuleScopeActionType,
+	}, guardianProfileRuleScopeOptionScopes(options))
+}
+
+func TestGuardianProfileRuleScopeOptionsFallbackToActionType(t *testing.T) {
+	options := guardianProfileRuleScopeOptions(sdk.GuardianRequest{
+		ID:     "request-1",
+		Action: sdk.GuardianActionUnknown,
+	})
+
+	assert.Equal(t, []string{ruleScopeActionTypeOption}, guardianProfileRuleScopeOptionLabels(options))
+	assert.Equal(t, []sdk.GuardianProfileRuleScope{
+		sdk.GuardianProfileRuleScopeActionType,
+	}, guardianProfileRuleScopeOptionScopes(options))
+}
+
 func TestTUIGuardianPublishesAllowOnceGuardianApprovalResolution(t *testing.T) {
 	ui := newMockUI()
 	ui.selectIndex = 0
@@ -2627,6 +2702,24 @@ func requireSandboxExpansionResolution(t *testing.T, bus *mockBus) sdk.SandboxEx
 	require.True(t, ok)
 
 	return resolution
+}
+
+func guardianProfileRuleScopeOptionLabels(options []guardianProfileRuleScopeOption) []string {
+	labels := make([]string, 0, len(options))
+	for _, option := range options {
+		labels = append(labels, option.label)
+	}
+
+	return labels
+}
+
+func guardianProfileRuleScopeOptionScopes(options []guardianProfileRuleScopeOption) []sdk.GuardianProfileRuleScope {
+	scopes := make([]sdk.GuardianProfileRuleScope, 0, len(options))
+	for _, option := range options {
+		scopes = append(scopes, option.scope)
+	}
+
+	return scopes
 }
 
 func guardianOverlays(t *testing.T, guardian *TUIGuardian) []sdk.GuardianPolicyOverlay {

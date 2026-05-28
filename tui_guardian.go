@@ -945,6 +945,7 @@ func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 	if resolution.Action == sdk.GuardianResolutionAllow && resolution.Scope == sdk.GuardianGrantScopeProfile {
 		ruleScopeOptions := guardianProfileRuleScopeOptions(approval.Request)
 		ruleScopeItems := guardianProfileRuleScopeOptionLabels(ruleScopeOptions)
+
 		ruleScopeIdx, err := ui.Select(formatGuardianProfileRuleScopeTitle(approval, g.currentProfile()), ruleScopeItems, sdk.WithKeepContent())
 		if err != nil {
 			publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
@@ -1300,14 +1301,14 @@ func formatGuardianApprovalTitle(approval sdk.GuardianApproval) string {
 
 func formatGuardianProfileRuleScopeTitle(approval sdk.GuardianApproval, profile string) string {
 	req := approval.Request
-	lines := []string{"Guardian: choose profile rule breadth", ""}
-	lines = append(
-		lines,
-		"Profile: "+safeDisplay(nonEmpty(profile, defaultGuardianProfile)),
-		"Action: "+safeDisplay(nonEmpty(string(req.Action), string(sdk.GuardianActionUnknown))),
-		"Target: "+guardianApprovalTarget(req),
-		"Rule intent: "+approvalAllowProfileOption,
-	)
+	lines := []string{
+		"Guardian: choose profile rule breadth",
+		"",
+		"Profile: " + safeDisplay(nonEmpty(profile, defaultGuardianProfile)),
+		"Action: " + safeDisplay(nonEmpty(string(req.Action), string(sdk.GuardianActionUnknown))),
+		"Target: " + guardianApprovalTarget(req),
+		"Rule intent: " + approvalAllowProfileOption,
+	}
 
 	return strings.Join(lines, "\n")
 }

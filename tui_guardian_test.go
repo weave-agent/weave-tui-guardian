@@ -185,6 +185,7 @@ func (m *mockUI) Select(title string, items []string, _ ...sdk.SelectOption) (in
 
 	call := m.selectCalls
 	m.selectTitle = title
+
 	m.selectItems = append([]string(nil), items...)
 	m.selectTitles = append(m.selectTitles, title)
 	m.selectItemSets = append(m.selectItemSets, append([]string(nil), items...))

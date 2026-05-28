@@ -79,11 +79,11 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 4: Verify acceptance criteria
-- [ ] verify approval dialog still shows `Allow once`, `Allow similar for session`, `Add rule to profile`, and `Deny` when all scopes are allowed
-- [ ] verify `Add rule to profile` requires explicit breadth selection before publishing allow/profile
-- [ ] verify selected labels are clear and do not imply broader access than the selected rule scope
-- [ ] run full test suite with `go test ./...`
-- [ ] run linter with `golangci-lint run` or the repo Makefile if present
+- [x] verify approval dialog still shows `Allow once`, `Allow similar for session`, `Add rule to profile`, and `Deny` when all scopes are allowed
+- [x] verify `Add rule to profile` requires explicit breadth selection before publishing allow/profile
+- [x] verify selected labels are clear and do not imply broader access than the selected rule scope
+- [x] run full test suite with `go test ./...`
+- [x] run linter with `golangci-lint run` or the repo Makefile if present
 
 ### Task 5: Update documentation
 - [ ] update `README.md` if Guardian approval options are documented

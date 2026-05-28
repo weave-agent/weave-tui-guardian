@@ -811,9 +811,13 @@ func TestTUIGuardianRegisterWithBusUpdatesInitialGuardianAndSandboxStatus(t *tes
 func TestTUIGuardianRegisterWithBusStoresInitialGuardianOverlays(t *testing.T) {
 	ui := newMockUI()
 	bus := newMockBus()
+	api := newMockTUIAPI()
 	guardian := New()
 
 	guardian.RegisterWithBus(ui, bus)
+	guardian.RegisterTUI(api)
+	bus.Publish(sdk.NewEvent(guardianPanelOpenTopic, nil))
+	require.True(t, api.PanelVisible(guardianPanelID))
 
 	bus.Publish(sdk.NewEvent(sdk.GuardianRegisteredTopic, &mockGuardian{
 		snapshot: sdk.GuardianSnapshot{
@@ -828,6 +832,7 @@ func TestTUIGuardianRegisterWithBusStoresInitialGuardianOverlays(t *testing.T) {
 		},
 	}))
 
+	assert.Equal(t, "Guardian:auto + plan-mode | Sandbox:off", ui.status())
 	assert.Equal(t, []sdk.GuardianPolicyOverlay{
 		{
 			ID:          "plan-mode",
@@ -835,6 +840,11 @@ func TestTUIGuardianRegisterWithBusStoresInitialGuardianOverlays(t *testing.T) {
 			Description: "temporary planning policy",
 		},
 	}, guardianOverlays(t, guardian))
+
+	panel, ok := api.panel()
+	require.True(t, ok)
+	assert.Contains(t, renderedPanel(t, panel.drawer, 80, 24), "plan-mode - temporary planning policy (source: planner)")
+	assert.GreaterOrEqual(t, api.redrawCount(), 2)
 }
 
 func TestTUIGuardianRegisterWithBusReportsInitialGuardianSnapshotError(t *testing.T) {
@@ -2248,25 +2258,116 @@ func TestSandboxStatusLabel(t *testing.T) {
 }
 
 func TestGuardianProfileRuleScopeOptionsForFileRequest(t *testing.T) {
-	options := guardianProfileRuleScopeOptions(sdk.GuardianRequest{
-		ID:         "request-1",
-		Action:     sdk.GuardianActionWrite,
-		Path:       "/repo/internal/app/config.json",
-		WorkingDir: "/repo",
-	})
+	tests := []struct {
+		name   string
+		req    sdk.GuardianRequest
+		labels []string
+		scopes []sdk.GuardianProfileRuleScope
+	}{
+		{
+			name: "path and working directory",
+			req: sdk.GuardianRequest{
+				ID:         "request-1",
+				Action:     sdk.GuardianActionWrite,
+				Path:       "/repo/internal/app/config.json",
+				WorkingDir: "/repo",
+			},
+			labels: []string{
+				ruleScopeExactFileOption,
+				ruleScopeDirectoryOption,
+				ruleScopeProjectOption,
+				ruleScopeActionTypeOption,
+			},
+			scopes: []sdk.GuardianProfileRuleScope{
+				sdk.GuardianProfileRuleScopeExactFile,
+				sdk.GuardianProfileRuleScopeDirectory,
+				sdk.GuardianProfileRuleScopeProject,
+				sdk.GuardianProfileRuleScopeActionType,
+			},
+		},
+		{
+			name: "path only",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionWrite,
+				Path:   "/repo/internal/app/config.json",
+			},
+			labels: []string{
+				ruleScopeExactFileOption,
+				ruleScopeDirectoryOption,
+				ruleScopeActionTypeOption,
+			},
+			scopes: []sdk.GuardianProfileRuleScope{
+				sdk.GuardianProfileRuleScopeExactFile,
+				sdk.GuardianProfileRuleScopeDirectory,
+				sdk.GuardianProfileRuleScopeActionType,
+			},
+		},
+		{
+			name: "working directory only",
+			req: sdk.GuardianRequest{
+				ID:         "request-1",
+				Action:     sdk.GuardianActionWrite,
+				WorkingDir: "/repo",
+			},
+			labels: []string{ruleScopeActionTypeOption},
+			scopes: []sdk.GuardianProfileRuleScope{sdk.GuardianProfileRuleScopeActionType},
+		},
+		{
+			name: "unsafe path sanitizes to empty",
+			req: sdk.GuardianRequest{
+				ID:         "request-1",
+				Action:     sdk.GuardianActionWrite,
+				Path:       "\x00",
+				WorkingDir: "/repo",
+			},
+			labels: []string{ruleScopeProjectOption, ruleScopeActionTypeOption},
+			scopes: []sdk.GuardianProfileRuleScope{
+				sdk.GuardianProfileRuleScopeProject,
+				sdk.GuardianProfileRuleScopeActionType,
+			},
+		},
+		{
+			name: "relative single file omits directory",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionWrite,
+				Path:   "config.json",
+			},
+			labels: []string{ruleScopeExactFileOption, ruleScopeActionTypeOption},
+			scopes: []sdk.GuardianProfileRuleScope{
+				sdk.GuardianProfileRuleScopeExactFile,
+				sdk.GuardianProfileRuleScopeActionType,
+			},
+		},
+		{
+			name: "root path includes directory",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionWrite,
+				Path:   "/config.json",
+			},
+			labels: []string{
+				ruleScopeExactFileOption,
+				ruleScopeDirectoryOption,
+				ruleScopeActionTypeOption,
+			},
+			scopes: []sdk.GuardianProfileRuleScope{
+				sdk.GuardianProfileRuleScopeExactFile,
+				sdk.GuardianProfileRuleScopeDirectory,
+				sdk.GuardianProfileRuleScopeActionType,
+			},
+		},
+	}
 
-	assert.Equal(t, []string{
-		ruleScopeExactFileOption,
-		ruleScopeDirectoryOption,
-		ruleScopeProjectOption,
-		ruleScopeActionTypeOption,
-	}, guardianProfileRuleScopeOptionLabels(options))
-	assert.Equal(t, []sdk.GuardianProfileRuleScope{
-		sdk.GuardianProfileRuleScopeExactFile,
-		sdk.GuardianProfileRuleScopeDirectory,
-		sdk.GuardianProfileRuleScopeProject,
-		sdk.GuardianProfileRuleScopeActionType,
-	}, guardianProfileRuleScopeOptionScopes(options))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			options := guardianProfileRuleScopeOptions(tt.req)
+
+			assert.Equal(t, tt.labels, guardianProfileRuleScopeOptionLabels(options))
+			assert.Equal(t, tt.scopes, guardianProfileRuleScopeOptionScopes(options))
+		})
+	}
 }
 
 func TestGuardianProfileRuleScopeOptionsForCommandRequest(t *testing.T) {
@@ -2292,22 +2393,122 @@ func TestGuardianProfileRuleScopeOptionsForCommandRequest(t *testing.T) {
 }
 
 func TestGuardianProfileRuleScopeOptionsForNetworkRequest(t *testing.T) {
-	options := guardianProfileRuleScopeOptions(sdk.GuardianRequest{
-		ID:     "request-1",
-		Action: sdk.GuardianActionNetwork,
-		Metadata: map[string]any{
-			"host": "api.example.com:443",
-		},
-	})
-
-	assert.Equal(t, []string{
-		ruleScopeNetworkHostOption,
-		ruleScopeActionTypeOption,
-	}, guardianProfileRuleScopeOptionLabels(options))
-	assert.Equal(t, []sdk.GuardianProfileRuleScope{
+	hostLabels := []string{ruleScopeNetworkHostOption, ruleScopeActionTypeOption}
+	hostScopes := []sdk.GuardianProfileRuleScope{
 		sdk.GuardianProfileRuleScopeNetworkHost,
 		sdk.GuardianProfileRuleScopeActionType,
-	}, guardianProfileRuleScopeOptionScopes(options))
+	}
+	actionTypeLabels := []string{ruleScopeActionTypeOption}
+	actionTypeScopes := []sdk.GuardianProfileRuleScope{sdk.GuardianProfileRuleScopeActionType}
+
+	tests := []struct {
+		name   string
+		req    sdk.GuardianRequest
+		labels []string
+		scopes []sdk.GuardianProfileRuleScope
+	}{
+		{
+			name: "host metadata with port",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"host": "api.example.com:443",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "url metadata",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"url": "https://api.example.com/v1",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "uri metadata",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"uri": "https://api.example.com/v1",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "target metadata",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"target": "api.example.com",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "path",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Path:   "api.example.com",
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "bracketed ipv6",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"host": "[2001:db8::1]",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "invalid filesystem path",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Path:   "/repo/config.json",
+			},
+			labels: actionTypeLabels,
+			scopes: actionTypeScopes,
+		},
+		{
+			name: "empty host metadata",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"host": "",
+				},
+			},
+			labels: actionTypeLabels,
+			scopes: actionTypeScopes,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			options := guardianProfileRuleScopeOptions(tt.req)
+
+			assert.Equal(t, tt.labels, guardianProfileRuleScopeOptionLabels(options))
+			assert.Equal(t, tt.scopes, guardianProfileRuleScopeOptionScopes(options))
+		})
+	}
 }
 
 func TestGuardianProfileRuleScopeOptionsFallbackToActionType(t *testing.T) {
@@ -2430,6 +2631,12 @@ func TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution(t *testing.T
 	assert.Equal(t, sdk.GuardianProfileRuleScopeCommandFamily, resolution.Resolution.RuleScope)
 	require.Equal(t, 2, ui.selectedCalls())
 	assert.Equal(t, []string{
+		approvalAllowOnceOption,
+		approvalAllowSessionOption,
+		approvalAllowProfileOption,
+		approvalDenyOption,
+	}, ui.selectedItemsAt(0))
+	assert.Equal(t, []string{
 		ruleScopeExactCommandOption,
 		ruleScopeCommandPrefixOption,
 		ruleScopeCommandFamilyOption,
@@ -2441,6 +2648,81 @@ func TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution(t *testing.T
 	assert.Contains(t, title, "Action: exec")
 	assert.Contains(t, title, "Target: npm publish")
 	assert.Contains(t, title, "Rule intent: Add rule to profile")
+}
+
+func TestTUIGuardianPublishesFileProfileRuleScopeGuardianApprovalResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndexes = []int{2, 1}
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	request := guardianApprovalRequest()
+	request.Approval.Request.Action = sdk.GuardianActionWrite
+	request.Approval.Request.Command = ""
+	request.Approval.Request.Path = "/repo/internal/app/config.json"
+	request.Approval.Request.WorkingDir = "/repo"
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, request))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeProfile, resolution.Resolution.Scope)
+	assert.Equal(t, sdk.GuardianProfileRuleScopeDirectory, resolution.Resolution.RuleScope)
+	require.Equal(t, 2, ui.selectedCalls())
+	assert.Equal(t, []string{
+		ruleScopeExactFileOption,
+		ruleScopeDirectoryOption,
+		ruleScopeProjectOption,
+		ruleScopeActionTypeOption,
+	}, ui.selectedItemsAt(1))
+}
+
+func TestTUIGuardianPublishesNetworkProfileRuleScopeGuardianApprovalResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndexes = []int{2, 0}
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	request := guardianApprovalRequest()
+	request.Approval.Request.Action = sdk.GuardianActionNetwork
+	request.Approval.Request.Command = ""
+	request.Approval.Request.Path = ""
+	request.Approval.Request.WorkingDir = ""
+	request.Approval.Request.Metadata = map[string]any{"url": "https://api.example.com/v1"}
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, request))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeProfile, resolution.Resolution.Scope)
+	assert.Equal(t, sdk.GuardianProfileRuleScopeNetworkHost, resolution.Resolution.RuleScope)
+	require.Equal(t, 2, ui.selectedCalls())
+	assert.Equal(t, []string{
+		ruleScopeNetworkHostOption,
+		ruleScopeActionTypeOption,
+	}, ui.selectedItemsAt(1))
+}
+
+func TestTUIGuardianPublishesFallbackProfileRuleScopeGuardianApprovalResolution(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndexes = []int{2, 0}
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	request := guardianApprovalRequest()
+	request.Approval.Request.Action = sdk.GuardianActionUnknown
+	request.Approval.Request.Command = ""
+	request.Approval.Request.Path = ""
+	request.Approval.Request.WorkingDir = ""
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, request))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeProfile, resolution.Resolution.Scope)
+	assert.Equal(t, sdk.GuardianProfileRuleScopeActionType, resolution.Resolution.RuleScope)
+	require.Equal(t, 2, ui.selectedCalls())
+	assert.Equal(t, []string{ruleScopeActionTypeOption}, ui.selectedItemsAt(1))
 }
 
 func TestTUIGuardianDoesNotShowRuleScopeDialogForNonProfileGuardianApproval(t *testing.T) {

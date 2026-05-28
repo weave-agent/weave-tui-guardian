@@ -1098,6 +1098,11 @@ type guardianProfileRuleScopeOption struct {
 	scope sdk.GuardianProfileRuleScope
 }
 
+var actionTypeGuardianRuleScopeOption = guardianProfileRuleScopeOption{
+	label: ruleScopeActionTypeOption,
+	scope: sdk.GuardianProfileRuleScopeActionType,
+}
+
 func guardianProfileRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
 	var options []guardianProfileRuleScopeOption
 
@@ -1111,7 +1116,7 @@ func guardianProfileRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileR
 	}
 
 	if len(options) == 0 {
-		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption()}
+		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption}
 	}
 
 	return options
@@ -1143,7 +1148,7 @@ func fileGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRule
 		})
 	}
 
-	options = append(options, actionTypeGuardianRuleScopeOption())
+	options = append(options, actionTypeGuardianRuleScopeOption)
 
 	return options
 }
@@ -1151,7 +1156,7 @@ func fileGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRule
 func commandGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
 	command := safeDisplay(req.Command)
 	if command == "" {
-		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption()}
+		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption}
 	}
 
 	options := []guardianProfileRuleScopeOption{
@@ -1172,7 +1177,7 @@ func commandGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileR
 		})
 	}
 
-	options = append(options, actionTypeGuardianRuleScopeOption())
+	options = append(options, actionTypeGuardianRuleScopeOption)
 
 	return options
 }
@@ -1180,7 +1185,7 @@ func commandGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileR
 func networkGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileRuleScopeOption {
 	host := guardianRequestHost(req)
 	if host == "" {
-		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption()}
+		return []guardianProfileRuleScopeOption{actionTypeGuardianRuleScopeOption}
 	}
 
 	return []guardianProfileRuleScopeOption{
@@ -1188,14 +1193,7 @@ func networkGuardianRuleScopeOptions(req sdk.GuardianRequest) []guardianProfileR
 			label: ruleScopeNetworkHostOption,
 			scope: sdk.GuardianProfileRuleScopeNetworkHost,
 		},
-		actionTypeGuardianRuleScopeOption(),
-	}
-}
-
-func actionTypeGuardianRuleScopeOption() guardianProfileRuleScopeOption {
-	return guardianProfileRuleScopeOption{
-		label: ruleScopeActionTypeOption,
-		scope: sdk.GuardianProfileRuleScopeActionType,
+		actionTypeGuardianRuleScopeOption,
 	}
 }
 

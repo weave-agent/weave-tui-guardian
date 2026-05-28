@@ -44,7 +44,7 @@ The Guardian panel opens as a blocking modal overlay and shows a flat, cursor-na
 
 Panel keys:
 
-- `Up` / `Down`: move the cursor through profiles, session grants, and recent decisions
+- `Up` / `Down`: move the cursor through active overlays, profiles, session grants, and recent decisions
 - `Enter`: when a profile row is highlighted, publish a Guardian profile change and close the panel; overlays, grants, and decisions are informational rows
 - `r`: request a fresh Guardian snapshot
 - `c`: clear session grants
@@ -93,4 +93,4 @@ The extension shows notifications for Guardian profile changes, Guardian blocks,
 
 ## Requirements
 
-This module targets Go 1.26.2 and uses the Weave SDK, Weave TUI APIs, Bubble Tea v2, and Ultraviolet for TUI panel rendering.
+This module targets Go 1.26.2 and uses the Weave SDK, Weave TUI APIs, Bubble Tea v2, and Ultraviolet for TUI panel rendering. It requires `github.com/weave-agent/weave` v0.0.14 or newer for Guardian policy overlays and profile rule-scope approval resolutions.

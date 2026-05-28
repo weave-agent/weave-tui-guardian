@@ -23,11 +23,15 @@ type mockUI struct {
 	bindings  []sdk.Keybinding
 	notices   []mockNotice
 
-	selectTitle string
-	selectItems []string
-	selectIndex int
-	selectErr   error
-	selectCalls int
+	selectTitle    string
+	selectItems    []string
+	selectIndex    int
+	selectErr      error
+	selectCalls    int
+	selectTitles   []string
+	selectItemSets [][]string
+	selectIndexes  []int
+	selectErrs     []error
 }
 
 type mockNotice struct {
@@ -179,12 +183,24 @@ func (m *mockUI) Select(title string, items []string, _ ...sdk.SelectOption) (in
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	call := m.selectCalls
 	m.selectTitle = title
-
 	m.selectItems = append([]string(nil), items...)
+	m.selectTitles = append(m.selectTitles, title)
+	m.selectItemSets = append(m.selectItemSets, append([]string(nil), items...))
 	m.selectCalls++
 
-	return m.selectIndex, m.selectErr
+	idx := m.selectIndex
+	if call < len(m.selectIndexes) {
+		idx = m.selectIndexes[call]
+	}
+
+	err := m.selectErr
+	if call < len(m.selectErrs) {
+		err = m.selectErrs[call]
+	}
+
+	return idx, err
 }
 
 func (m *mockUI) Confirm(string, ...sdk.ConfirmOption) (bool, error) {
@@ -426,6 +442,28 @@ func (m *mockUI) selectedItems() []string {
 	defer m.mu.Unlock()
 
 	return append([]string(nil), m.selectItems...)
+}
+
+func (m *mockUI) selectedTitleAt(index int) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if index < 0 || index >= len(m.selectTitles) {
+		return ""
+	}
+
+	return m.selectTitles[index]
+}
+
+func (m *mockUI) selectedItemsAt(index int) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if index < 0 || index >= len(m.selectItemSets) {
+		return nil
+	}
+
+	return append([]string(nil), m.selectItemSets[index]...)
 }
 
 func (m *mockUI) selectedCalls() int {
@@ -2349,7 +2387,36 @@ func TestTUIGuardianIgnoresUnknownGuardianApprovalAllowedScopes(t *testing.T) {
 
 func TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution(t *testing.T) {
 	ui := newMockUI()
-	ui.selectIndex = 2
+	ui.selectIndexes = []int{2, 2}
+	bus := newMockBus()
+	guardian := New()
+	guardian.setProfile("dev")
+	guardian.RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeProfile, resolution.Resolution.Scope)
+	assert.Equal(t, sdk.GuardianProfileRuleScopeCommandFamily, resolution.Resolution.RuleScope)
+	require.Equal(t, 2, ui.selectedCalls())
+	assert.Equal(t, []string{
+		ruleScopeExactCommandOption,
+		ruleScopeCommandPrefixOption,
+		ruleScopeCommandFamilyOption,
+		ruleScopeActionTypeOption,
+	}, ui.selectedItemsAt(1))
+
+	title := ui.selectedTitleAt(1)
+	assert.Contains(t, title, "Profile: dev")
+	assert.Contains(t, title, "Action: exec")
+	assert.Contains(t, title, "Target: npm publish")
+	assert.Contains(t, title, "Rule intent: Add rule to profile")
+}
+
+func TestTUIGuardianDoesNotShowRuleScopeDialogForNonProfileGuardianApproval(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndex = 1
 	bus := newMockBus()
 	New().RegisterWithBus(ui, bus)
 
@@ -2357,7 +2424,43 @@ func TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution(t *testing.T
 
 	resolution := requireGuardianApprovalResolution(t, bus)
 	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
-	assert.Equal(t, sdk.GuardianGrantScopeProfile, resolution.Resolution.Scope)
+	assert.Equal(t, sdk.GuardianGrantScopeSession, resolution.Resolution.Scope)
+	assert.Empty(t, resolution.Resolution.RuleScope)
+	assert.Equal(t, 1, ui.selectedCalls())
+	assertGuardianApprovalDialog(t, ui)
+}
+
+func TestTUIGuardianDeniesProfileGuardianApprovalOnRuleScopeDialogError(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndexes = []int{2, -1}
+	ui.selectErrs = []error{nil, errors.New("closed")}
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
+	assert.Empty(t, resolution.Resolution.Scope)
+	assert.Empty(t, resolution.Resolution.RuleScope)
+	assert.Contains(t, resolution.Resolution.Reason, "closed")
+	assert.Equal(t, 2, ui.selectedCalls())
+}
+
+func TestTUIGuardianDeniesProfileGuardianApprovalOnInvalidRuleScopeSelection(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndexes = []int{2, 99}
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, guardianApprovalRequest()))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
+	assert.Empty(t, resolution.Resolution.Scope)
+	assert.Empty(t, resolution.Resolution.RuleScope)
+	assert.Equal(t, approvalResolutionReasonDeny, resolution.Resolution.Reason)
+	assert.Equal(t, 2, ui.selectedCalls())
 }
 
 func TestTUIGuardianPublishesDenyGuardianApprovalResolution(t *testing.T) {
@@ -2702,15 +2805,6 @@ func requireSandboxExpansionResolution(t *testing.T, bus *mockBus) sdk.SandboxEx
 	require.True(t, ok)
 
 	return resolution
-}
-
-func guardianProfileRuleScopeOptionLabels(options []guardianProfileRuleScopeOption) []string {
-	labels := make([]string, 0, len(options))
-	for _, option := range options {
-		labels = append(labels, option.label)
-	}
-
-	return labels
 }
 
 func guardianProfileRuleScopeOptionScopes(options []guardianProfileRuleScopeOption) []sdk.GuardianProfileRuleScope {

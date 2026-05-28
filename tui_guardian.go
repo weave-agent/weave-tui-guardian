@@ -941,7 +941,33 @@ func (g *TUIGuardian) handleGuardianApproval(ui sdk.UI, bus sdk.Bus, ev sdk.Even
 		idx = len(resolutions) - 1
 	}
 
-	publishGuardianApprovalResolution(bus, approval, resolutions[idx])
+	resolution := resolutions[idx]
+	if resolution.Action == sdk.GuardianResolutionAllow && resolution.Scope == sdk.GuardianGrantScopeProfile {
+		ruleScopeOptions := guardianProfileRuleScopeOptions(approval.Request)
+		ruleScopeItems := guardianProfileRuleScopeOptionLabels(ruleScopeOptions)
+		ruleScopeIdx, err := ui.Select(formatGuardianProfileRuleScopeTitle(approval, g.currentProfile()), ruleScopeItems, sdk.WithKeepContent())
+		if err != nil {
+			publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
+				Action: sdk.GuardianResolutionDeny,
+				Reason: fmt.Sprintf("%s: %v", approvalResolutionReasonDeny, err),
+			})
+
+			return
+		}
+
+		if ruleScopeIdx < 0 || ruleScopeIdx >= len(ruleScopeOptions) {
+			publishGuardianApprovalResolution(bus, approval, sdk.GuardianResolution{
+				Action: sdk.GuardianResolutionDeny,
+				Reason: approvalResolutionReasonDeny,
+			})
+
+			return
+		}
+
+		resolution.RuleScope = ruleScopeOptions[ruleScopeIdx].scope
+	}
+
+	publishGuardianApprovalResolution(bus, approval, resolution)
 }
 
 func isValidGuardianApproval(approval sdk.GuardianApproval) bool {
@@ -1172,6 +1198,15 @@ func actionTypeGuardianRuleScopeOption() guardianProfileRuleScopeOption {
 	}
 }
 
+func guardianProfileRuleScopeOptionLabels(options []guardianProfileRuleScopeOption) []string {
+	labels := make([]string, 0, len(options))
+	for _, option := range options {
+		labels = append(labels, option.label)
+	}
+
+	return labels
+}
+
 func guardianRequestHost(req sdk.GuardianRequest) string {
 	for _, value := range []string{
 		req.Path,
@@ -1259,6 +1294,20 @@ func formatGuardianApprovalTitle(approval sdk.GuardianApproval) string {
 	if evidence := evidenceSummary(req); evidence != "" {
 		lines = append(lines, "Evidence: "+evidence)
 	}
+
+	return strings.Join(lines, "\n")
+}
+
+func formatGuardianProfileRuleScopeTitle(approval sdk.GuardianApproval, profile string) string {
+	req := approval.Request
+	lines := []string{"Guardian: choose profile rule breadth", ""}
+	lines = append(
+		lines,
+		"Profile: "+safeDisplay(nonEmpty(profile, defaultGuardianProfile)),
+		"Action: "+safeDisplay(nonEmpty(string(req.Action), string(sdk.GuardianActionUnknown))),
+		"Target: "+guardianApprovalTarget(req),
+		"Rule intent: "+approvalAllowProfileOption,
+	)
 
 	return strings.Join(lines, "\n")
 }

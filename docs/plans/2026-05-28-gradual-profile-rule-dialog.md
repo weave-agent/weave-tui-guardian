@@ -60,15 +60,15 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 2: Add second dialog for profile rule breadth
-- [ ] update `handleGuardianApprovalRequest` so selecting `Add rule to profile` opens a second `ui.Select` dialog before publishing resolution
-- [ ] keep the existing one-step behavior for `Allow once`, `Allow similar for session`, and `Deny`
-- [ ] format the rule-scope dialog title with profile, action, target, and selected rule intent
-- [ ] publish `sdk.GuardianResolution{Action: allow, Scope: profile, RuleScope: selectedScope}` when the user selects a rule breadth
-- [ ] publish a deny resolution if the second dialog returns an error or an invalid index
-- [ ] write tests that profile selection opens the second dialog and publishes selected `RuleScope`
-- [ ] write tests that non-profile options do not open the second dialog
-- [ ] write tests that second-dialog cancellation denies safely
-- [ ] run `go test ./...` - must pass before next task
+- [x] update `handleGuardianApprovalRequest` so selecting `Add rule to profile` opens a second `ui.Select` dialog before publishing resolution
+- [x] keep the existing one-step behavior for `Allow once`, `Allow similar for session`, and `Deny`
+- [x] format the rule-scope dialog title with profile, action, target, and selected rule intent
+- [x] publish `sdk.GuardianResolution{Action: allow, Scope: profile, RuleScope: selectedScope}` when the user selects a rule breadth
+- [x] publish a deny resolution if the second dialog returns an error or an invalid index
+- [x] write tests that profile selection opens the second dialog and publishes selected `RuleScope`
+- [x] write tests that non-profile options do not open the second dialog
+- [x] write tests that second-dialog cancellation denies safely
+- [x] run `go test ./...` - must pass before next task
 
 ### Task 3: Preserve allowed-scope behavior and invalid payload handling
 - [ ] ensure profile rule-scope dialog is unreachable when `GuardianGrantScopeProfile` is not allowed

@@ -2494,6 +2494,30 @@ func TestGuardianProfileRuleScopeOptionsForNetworkRequest(t *testing.T) {
 			scopes: hostScopes,
 		},
 		{
+			name: "endpoint metadata",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"endpoint": "https://api.example.com/v1",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
+			name: "http host metadata",
+			req: sdk.GuardianRequest{
+				ID:     "request-1",
+				Action: sdk.GuardianActionNetwork,
+				Metadata: map[string]any{
+					"http.host": "api.example.com:443",
+				},
+			},
+			labels: hostLabels,
+			scopes: hostScopes,
+		},
+		{
 			name: "path",
 			req: sdk.GuardianRequest{
 				ID:     "request-1",

@@ -1218,7 +1218,7 @@ func guardianProfileRuleScopeOptionLabels(options []guardianProfileRuleScopeOpti
 func guardianRequestHost(req sdk.GuardianRequest) string {
 	for _, value := range []string{
 		req.Path,
-		metadataString(req.Metadata, "host", "hostname", "domain", "url", "uri", "target"),
+		metadataString(req.Metadata, "host", "hostname", "domain", "url", "uri", "endpoint", "target", "http.host"),
 	} {
 		if host := hostFromGuardianRequestValue(value); host != "" {
 			return host

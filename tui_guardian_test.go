@@ -2366,6 +2366,7 @@ func TestTUIGuardianRestrictsGuardianApprovalOptionsToAllowedScopes(t *testing.T
 	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
 	assert.Empty(t, resolution.Resolution.Scope)
 	assert.Equal(t, []string{approvalAllowOnceOption, approvalDenyOption}, ui.selectedItems())
+	assert.Equal(t, 1, ui.selectedCalls())
 }
 
 func TestTUIGuardianIgnoresUnknownGuardianApprovalAllowedScopes(t *testing.T) {
@@ -2383,6 +2384,33 @@ func TestTUIGuardianIgnoresUnknownGuardianApprovalAllowedScopes(t *testing.T) {
 	assert.Equal(t, sdk.GuardianResolutionDeny, resolution.Resolution.Action)
 	assert.Empty(t, resolution.Resolution.Scope)
 	assert.Equal(t, []string{approvalDenyOption}, ui.selectedItems())
+	assert.Equal(t, 1, ui.selectedCalls())
+}
+
+func TestTUIGuardianDoesNotShowRuleScopeDialogWhenProfileScopeIsNotAllowed(t *testing.T) {
+	ui := newMockUI()
+	ui.selectIndexes = []int{1, 0}
+	bus := newMockBus()
+	New().RegisterWithBus(ui, bus)
+
+	request := guardianApprovalRequest()
+	request.Approval.AllowedScopes = []sdk.GuardianGrantScope{
+		sdk.GuardianGrantScopeOnce,
+		sdk.GuardianGrantScopeSession,
+	}
+
+	bus.Publish(sdk.NewEvent(sdk.GuardianApprovalRequestTopic, request))
+
+	resolution := requireGuardianApprovalResolution(t, bus)
+	assert.Equal(t, sdk.GuardianResolutionAllow, resolution.Resolution.Action)
+	assert.Equal(t, sdk.GuardianGrantScopeSession, resolution.Resolution.Scope)
+	assert.Empty(t, resolution.Resolution.RuleScope)
+	assert.Equal(t, []string{
+		approvalAllowOnceOption,
+		approvalAllowSessionOption,
+		approvalDenyOption,
+	}, ui.selectedItems())
+	assert.Equal(t, 1, ui.selectedCalls())
 }
 
 func TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution(t *testing.T) {

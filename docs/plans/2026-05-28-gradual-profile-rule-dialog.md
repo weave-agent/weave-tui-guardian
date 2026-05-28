@@ -71,12 +71,12 @@
 - [x] run `go test ./...` - must pass before next task
 
 ### Task 3: Preserve allowed-scope behavior and invalid payload handling
-- [ ] ensure profile rule-scope dialog is unreachable when `GuardianGrantScopeProfile` is not allowed
-- [ ] ensure unknown allowed scopes still collapse to Deny as current tests expect
-- [ ] ensure invalid approval payloads still publish denial without showing dialogs
-- [ ] update existing tests for `TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution` to expect rule scope
-- [ ] write tests for profile-not-allowed approval options with no second dialog
-- [ ] run `go test ./...` - must pass before next task
+- [x] ensure profile rule-scope dialog is unreachable when `GuardianGrantScopeProfile` is not allowed
+- [x] ensure unknown allowed scopes still collapse to Deny as current tests expect
+- [x] ensure invalid approval payloads still publish denial without showing dialogs
+- [x] update existing tests for `TestTUIGuardianPublishesProfileGrantGuardianApprovalResolution` to expect rule scope
+- [x] write tests for profile-not-allowed approval options with no second dialog
+- [x] run `go test ./...` - must pass before next task
 
 ### Task 4: Verify acceptance criteria
 - [ ] verify approval dialog still shows `Allow once`, `Allow similar for session`, `Add rule to profile`, and `Deny` when all scopes are allowed

@@ -3,6 +3,8 @@
 - The extension registers both `sdk.RegisterUIExtension("tui-guardian", ...)` and `tui.RegisterTUIExtension("tui-guardian", ...)`.
 - `Register` owns status and keybinding setup; `RegisterWithBus` owns command and event wiring; `RegisterTUI` stores panel APIs.
 - Guardian approvals must use typed `guardian.approval.request` / `guardian.approval.resolution` payloads and preserve approval, decision, and request IDs.
+- Selecting `Add rule to profile` in a Guardian approval must open the profile rule breadth dialog and publish the selected `GuardianResolution.RuleScope` with the allow/profile resolution.
+- Profile rule breadth choices should stay narrow-first where derivable: exact file, directory, project, exact command, command prefix, command family in cwd, network host, then broad action type.
 - Sandbox expansions must use typed `sandbox.expansion.request` / `sandbox.expansion.resolution` payloads and carry request IDs in `metadata.request_id`.
 - `Ctrl+S` opens the Guardian modal overlay panel and must not revive `sandbox.cycle` or `sandbox.mode.change`.
 - `Shift+Tab` is handled globally in `RegisterTUI` to cycle Guardian profiles only while the Guardian panel is closed.

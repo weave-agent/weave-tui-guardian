@@ -86,8 +86,8 @@
 - [x] run linter with `golangci-lint run` or the repo Makefile if present
 
 ### Task 5: Update documentation
-- [ ] update `README.md` if Guardian approval options are documented
-- [ ] update `CLAUDE.md` if TUI Guardian dialog behavior should be known by agents
+- [x] update `README.md` if Guardian approval options are documented
+- [x] update `CLAUDE.md` if TUI Guardian dialog behavior should be known by agents
 
 ## Technical Details
 - The TUI should not persist settings and should not build profile rules.

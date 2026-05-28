@@ -63,6 +63,20 @@ Supported Guardian approval choices are:
 - add rule to profile
 - deny
 
+Selecting `add rule to profile` opens a second dialog before the allow/profile
+resolution is published. The second dialog asks for the profile rule breadth and
+publishes the selected `RuleScope` with the approval resolution. Depending on the
+request details, it offers the narrowest applicable choices first:
+
+- This exact file
+- Files in this directory
+- Files under this project
+- This exact command
+- Commands with this prefix
+- This command family in this directory
+- This network host
+- Any action of this type
+
 Sandbox expansion dialogs are opened from typed `sandbox.expansion.request` events and require a sandbox expansion request ID. Resolutions publish typed `sandbox.expansion.resolution` events and carry the request ID in `metadata.request_id`.
 
 Supported sandbox expansion choices are:
